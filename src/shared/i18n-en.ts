@@ -95,6 +95,9 @@ export const EN: Record<string, string> = {
   'Empfangen': 'Receive',
   'Sync senden': 'Send sync',
   'Sync empfangen': 'Receive sync',
+  'Sync': 'Sync',
+  'Live': 'Live',
+  'Info': 'Info',
   'Gruppen: senden {s}, empfangen {r} (ändern unter Einstellungen → Sync)':
     'Groups: send {s}, receive {r} (change in Settings → Sync)',
   'Live-Vorschau der LEDs': 'Live preview of the LEDs',
@@ -155,6 +158,7 @@ export const EN: Record<string, string> = {
   // Effekte und Paletten
   'Effekt': 'Effect',
   'Effekt {n}': 'Effect {n}',
+  'Option {n}': 'Option {n}',
   'Effekt suchen': 'Search effects',
   'Mit Palette': 'With palette',
   '♪ Lautstärke': '♪ Volume',

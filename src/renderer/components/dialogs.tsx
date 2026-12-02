@@ -405,6 +405,7 @@ export function AppSettingsDialog({ onClose }: { onClose: () => void }) {
     ['system', t('Wie Windows')],
     ['de', 'Deutsch'],
     ['en', 'English'],
+    ['zh', '简体中文'],
   ];
   return (
     <Modal

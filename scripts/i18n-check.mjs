@@ -1,10 +1,12 @@
-// Prüft, ob jeder übersetzbare Text (t('…') und key('…') im Code) eine englische Fassung hat.
+// Prüft, ob jeder übersetzbare Text (t('…') und key('…') im Code) eine englische und eine
+// chinesische Fassung hat.
 //   npm run i18n            Lücken und verwaiste Einträge anzeigen (Exit 1 bei Lücken)
 //   npm run i18n -- --list  alle gefundenen Texte ausgeben
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { EN } from '../src/shared/i18n-en.ts';
+import { ZH } from '../src/shared/i18n-zh.ts';
 
 const ROOT = 'src';
 const CALL = /\b(?:t|key)\(\s*(['"])((?:\\.|(?!\1)[^\\])*)\1/g;
@@ -32,15 +34,29 @@ if (process.argv.includes('--list')) {
   process.exit(0);
 }
 
-const missing = [...found.keys()].filter((k) => !(k in EN));
-const unused = Object.keys(EN).filter((k) => !found.has(k));
-// Platzhalter müssen in beiden Sprachen gleich sein
+// Platzhalter müssen in allen Sprachen gleich sein
 const vars = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
-const badVars = [...found.keys()].filter((k) => k in EN && vars(k) !== vars(EN[k]));
 
-console.log(`${found.size} Texte im Code, ${Object.keys(EN).length} englische Einträge`);
-for (const k of missing) console.log(`  fehlt:      ${JSON.stringify(k)}  (${found.get(k)})`);
-for (const k of unused) console.log(`  unbenutzt:  ${JSON.stringify(k)}`);
-for (const k of badVars) console.log(`  Platzhalter: ${JSON.stringify(k)} ≠ ${JSON.stringify(EN[k])}`);
-if (!missing.length && !badVars.length) console.log('Alles übersetzt.');
-process.exit(missing.length || badVars.length ? 1 : 0);
+const tables = [
+  { name: 'Englisch', table: EN, extra: false },
+  { name: 'Chinesisch', table: ZH, extra: true },
+];
+
+let problems = 0;
+console.log(
+  `${found.size} Texte im Code, ${Object.keys(EN).length} englische, ${Object.keys(ZH).length} chinesische Einträge`,
+);
+for (const { name, table, extra } of tables) {
+  const missing = [...found.keys()].filter((k) => !(k in table));
+  const badVars = [...found.keys()].filter((k) => k in table && vars(k) !== vars(table[k]));
+  // Einträge ohne Text im Code: nur einmal melden, die Tabellen haben dieselben Schlüssel.
+  const unused = extra ? [] : Object.keys(table).filter((k) => !found.has(k));
+  const over = extra ? Object.keys(table).filter((k) => !(k in EN)) : [];
+  for (const k of missing) console.log(`  fehlt (${name}):  ${JSON.stringify(k)}  (${found.get(k)})`);
+  for (const k of unused) console.log(`  unbenutzt:  ${JSON.stringify(k)}`);
+  for (const k of over) console.log(`  überzählig (${name}):  ${JSON.stringify(k)}`);
+  for (const k of badVars) console.log(`  Platzhalter (${name}): ${JSON.stringify(k)} ≠ ${JSON.stringify(table[k])}`);
+  problems += missing.length + badVars.length + over.length;
+}
+if (!problems) console.log('Alles übersetzt.');
+process.exit(problems ? 1 : 0);

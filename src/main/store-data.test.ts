@@ -70,6 +70,7 @@ describe('cleanSettings', () => {
 
   it('übernimmt Design und Sprache nur mit erlaubten Werten', () => {
     expect(cleanSettings({ theme: 'dark', language: 'en' })).toEqual({ theme: 'dark', language: 'en' });
+    expect(cleanSettings({ theme: 'light', language: 'zh' })).toEqual({ theme: 'light', language: 'zh' });
     expect(cleanSettings({ theme: 'light', language: 'system' })).toEqual({ theme: 'light', language: 'system' });
     expect(cleanSettings({ theme: 'blau', language: 'fr' })).toEqual({});
   });
