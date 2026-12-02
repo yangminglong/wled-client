@@ -210,6 +210,8 @@ export interface AppSettings {
   liveView: boolean;
   theme: ThemeMode;
   language: LanguageSetting;
+  /** Bei Effekten ohne `pal=` die Palette 0 (Default) setzen; aus = aktuelle Palette behalten. */
+  noPalUsesDefault: boolean;
   autoUpdate: boolean;
   /** Links wled-client://… von anderen Programmen ausführen (Stream Deck, Automationen). */
   allowLinks: boolean;

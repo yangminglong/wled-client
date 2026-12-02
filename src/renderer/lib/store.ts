@@ -24,6 +24,7 @@ class AppStore {
     liveView: false,
     theme: 'system',
     language: 'system',
+    noPalUsesDefault: false,
     autoUpdate: true,
     allowLinks: false,
     planOpen: false,

@@ -1,4 +1,5 @@
 import { key, language, t } from '../../shared/i18n';
+import { hasPalDefault, usesPalette } from '../../shared/fx-meta';
 import { fxName, paletteName } from '../../shared/fx-zh';
 import type { Color, DeviceSnapshot, PalxEntry, WledInfo, WledSegment, WledState } from '../../shared/types';
 import { viewSeg } from '../../shared/segments';
@@ -39,6 +40,8 @@ export interface FxMeta {
   colors: Array<{ slot: number; label: string }>;
   usesPalette: boolean;
   paletteLabel: string;
+  /** Metadaten enthalten `pal=`, also eine eingebaute Default-Palette. */
+  hasPalDefault: boolean;
   flags: string;
 }
 
@@ -83,14 +86,15 @@ export function parseFx(fx: number, fxdata: string[]): FxMeta {
 
   let pal = pa[0] ?? '';
   if (pal.includes('=')) pal = pal.slice(0, pal.indexOf('='));
-  const usesPalette = !defined || (pal !== '' && Number.isNaN(Number(pal)));
+  const usesPal = usesPalette(raw);
 
   return {
     sliders,
     options,
     colors: colors.length ? colors : [{ slot: 0, label: COLOR_LABELS[0] }],
-    usesPalette,
+    usesPalette: usesPal,
     paletteLabel: pal && pal !== '!' ? pal : 'Palette',
+    hasPalDefault: hasPalDefault(raw),
     flags,
   };
 }
@@ -100,6 +104,7 @@ export interface EffectEntry {
   name: string;
   flags: string;
   palette: boolean;
+  hasPalDefault: boolean;
 }
 
 export function effectList(effects: string[], fxdata: string[]): EffectEntry[] {
@@ -107,7 +112,7 @@ export function effectList(effects: string[], fxdata: string[]): EffectEntry[] {
   effects.forEach((name, id) => {
     if (!name || name === '-' || name.includes('RSVD')) return;
     const meta = fxdata.length ? parseFx(id, fxdata) : null;
-    list.push({ id, name, flags: meta?.flags ?? '1', palette: meta?.usesPalette ?? true });
+    list.push({ id, name, flags: meta?.flags ?? '1', palette: meta?.usesPalette ?? true, hasPalDefault: meta?.hasPalDefault ?? false });
   });
   // 中文界面按译文排序（拼音序），其余语言仍按英文名、德语排序规则。
   const collate = language() === 'zh' ? 'zh' : 'de';

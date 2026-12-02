@@ -494,7 +494,7 @@ const LABELS: Record<string, string> = {
 // ------------------------------------------------------------------ 调色板名
 
 const PALETTES: Record<string, string> = {
-  'Default': '默认',
+  'Default': '默认（随效果）',
   '* Random Cycle': '* 随机循环',
   '* Color 1': '* 颜色 1',
   '* Colors 1&2': '* 颜色 1&2',

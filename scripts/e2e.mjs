@@ -875,7 +875,7 @@ try {
     // Gerätetexte: Effektnamen, Parameter und Paletten kommen aus dem Firmware-JSON.
     await win.click('.tab[data-tab="effects"]');
     await win.waitForFunction(() => document.querySelector('.list .list-item .li-name')?.textContent === '纯色');
-    await win.waitForFunction(() => document.querySelector('.pal-name')?.textContent === '默认');
+    await win.waitForFunction(() => document.querySelector('.pal-name')?.textContent === '默认（随效果）');
     const fxSearch = win.locator('.fx-layout .list-panel input').first();
     await fxSearch.fill('彩虹');
     await win.waitForSelector('.list .list-item:has-text("彩虹")');

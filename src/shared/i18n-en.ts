@@ -323,6 +323,9 @@ export const EN: Record<string, string> = {
   'Dunkel': 'Dark',
   'Hell': 'Light',
   'Sprache': 'Language',
+  'Default-Palette für Effekte ohne pal= verwenden': 'Use Default palette for effects without pal=',
+  'Beim Wechsel wird für Effekte ohne pal= die Palette 0 (Default) gesetzt. Aus: aktuelle Palette bleibt.':
+    'When on, effects without pal= switch to palette 0 (Default). When off, the current palette is kept.',
   'Beim Schließen im Infobereich weiterlaufen': 'Keep running in the tray when closed',
   'Das Tray-Symbol bietet Ein/Aus und Helligkeit für alle Geräte.': 'The tray icon offers power and brightness for all devices.',
   'Im Infobereich weiterlaufen': 'Keep running in the tray',

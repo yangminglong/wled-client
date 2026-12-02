@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveView: false,
   theme: 'system',
   language: 'system',
+  noPalUsesDefault: false,
   autoUpdate: true,
   allowLinks: false,
   planOpen: false,
@@ -42,7 +43,7 @@ export function cleanDevices(raw: unknown): DeviceConfig[] {
 export function cleanSettings(raw: unknown): Partial<AppSettings> {
   const out: Partial<AppSettings> = {};
   if (!isObj(raw)) return out;
-  for (const k of ['closeToTray', 'startWithWindows', 'liveView', 'autoUpdate', 'allowLinks', 'planOpen', 'trayHintShown'] as const) {
+  for (const k of ['closeToTray', 'startWithWindows', 'liveView', 'noPalUsesDefault', 'autoUpdate', 'allowLinks', 'planOpen', 'trayHintShown'] as const) {
     const v = raw[k];
     if (typeof v === 'boolean') out[k] = v;
   }

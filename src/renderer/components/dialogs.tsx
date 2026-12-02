@@ -445,6 +445,19 @@ export function AppSettingsDialog({ onClose }: { onClose: () => void }) {
       </div>
       <div className="setting-row">
         <div>
+          <strong>{t('Default-Palette für Effekte ohne pal= verwenden')}</strong>
+          <p className="muted small">
+            {t('Beim Wechsel wird für Effekte ohne pal= die Palette 0 (Default) gesetzt. Aus: aktuelle Palette bleibt.')}
+          </p>
+        </div>
+        <Toggle
+          checked={s.noPalUsesDefault}
+          label={t('Default-Palette für Effekte ohne pal= verwenden')}
+          onChange={(v) => set({ noPalUsesDefault: v })}
+        />
+      </div>
+      <div className="setting-row">
+        <div>
           <strong>{t('Beim Schließen im Infobereich weiterlaufen')}</strong>
           <p className="muted small">{t('Das Tray-Symbol bietet Ein/Aus und Helligkeit für alle Geräte.')}</p>
         </div>

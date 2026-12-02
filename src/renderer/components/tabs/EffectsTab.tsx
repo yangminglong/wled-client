@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { key, t } from '../../../shared/i18n';
 import { fxLabel, fxName, paletteName } from '../../../shared/fx-zh';
 import type { DeviceSnapshot, DeviceStatic, WledState } from '../../../shared/types';
-import { send, usePalx } from '../../lib/store';
+import { send, usePalx, useSettings } from '../../lib/store';
 import { effectList, paletteGradient, paletteList, parseFx, segPatch, viewSeg } from '../../lib/wled';
 import { SearchInput, Slider, Toggle } from '../controls';
 import { Icon } from '../Icon';
@@ -37,6 +37,7 @@ export function EffectsTab({ device, state, st }: { device: DeviceSnapshot; stat
   const effects = useMemo(() => (st ? effectList(st.effects, st.fxdata) : []), [st]);
   const palettes = useMemo(() => (st ? paletteList(st.palettes, device.info) : []), [st, device.info]);
   const palx = usePalx(device, true);
+  const { noPalUsesDefault } = useSettings();
 
   const shownFx = effects.filter((e) => {
     if (q) {
@@ -90,7 +91,11 @@ export function EffectsTab({ device, state, st }: { device: DeviceSnapshot; stat
                 ref={e.id === seg.fx ? activeFx : undefined}
                 className={`list-item${e.id === seg.fx ? ' active' : ''}`}
                 title={label === e.name ? undefined : e.name}
-                onClick={() => sendSeg({ fx: e.id, fxdef: true })}
+                onClick={() => {
+                  const fields: Record<string, unknown> = { fx: e.id, fxdef: true };
+                  if (noPalUsesDefault && seg.fx !== e.id && !e.hasPalDefault) fields.pal = 0;
+                  sendSeg(fields);
+                }}
               >
                 <span className="li-name">{label}</span>
                 <span className="li-flags">

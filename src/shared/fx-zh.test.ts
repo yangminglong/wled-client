@@ -57,7 +57,7 @@ describe('fxLabel', () => {
 describe('paletteName', () => {
   it('übersetzt Palettennamen samt Präfix', () => {
     setLanguage('zh');
-    expect(paletteName('Default')).toBe('默认');
+    expect(paletteName('Default')).toBe('默认（随效果）');
     expect(paletteName('* Random Cycle')).toBe('* 随机循环');
     expect(paletteName('~ Eigene 3 ~')).toBe('~ Eigene 3 ~');
   });

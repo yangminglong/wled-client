@@ -3,6 +3,7 @@
 // Ohne Electron, damit Oberfläche und Hauptprozess dieselbe Rechnung nutzen und sie testbar bleibt.
 
 import { t } from './i18n';
+import { hasPalDefault } from './fx-meta';
 import { fxName, paletteName } from './fx-zh';
 import type { Color, DeviceGroup, DeviceSnapshot, DeviceStatic, WledSegment, WledState } from './types';
 
@@ -160,7 +161,7 @@ function indexOfName(list: string[], name: string): number {
  * Befehl für ein Mitglied: Schnellfarbe (Effekt „Solid“ und Farbe 1, Weiß aus), Effekt oder Palette auf alle
  * Segmente — oder der Grund, warum es unverändert bleibt. Nie Helligkeit oder An/Aus.
  */
-export function actionPatch(action: GroupAction, state: WledState, st: DeviceStatic | null): { patch: Record<string, unknown> } | { reason: string } {
+export function actionPatch(action: GroupAction, state: WledState, st: DeviceStatic | null, noPalUsesDefault = false): { patch: Record<string, unknown> } | { reason: string } {
   if (!st) return { reason: t('Effektliste noch nicht geladen') };
   if (action.kind === 'palette') {
     const pal = indexOfName(st.palettes, action.name);
@@ -170,7 +171,11 @@ export function actionPatch(action: GroupAction, state: WledState, st: DeviceSta
   const name = action.kind === 'solid' ? SOLID : action.name;
   const fx = indexOfName(st.effects, name);
   if (fx < 0) return { reason: t('Effekt „{name}“ gibt es dort nicht', { name: fxName(name) }) };
-  if (action.kind === 'effect') return { patch: { seg: state.seg.map((s) => ({ id: s.id, fx })) } };
+  if (action.kind === 'effect') {
+    const metadata = fx === 0 ? ';!;' : (st.fxdata?.[fx] ?? '');
+    const palettePatch = noPalUsesDefault && !hasPalDefault(metadata) ? { pal: 0 } : {};
+    return { patch: { seg: state.seg.map((s) => ({ id: s.id, fx, ...(palettePatch && s.fx !== fx ? palettePatch : {}) })) } };
+  }
   const [r, g, b] = action.color;
   return { patch: { seg: state.seg.map((s) => ({ id: s.id, fx, col: [[r, g, b, 0]] })) } };
 }

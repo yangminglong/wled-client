@@ -323,6 +323,9 @@ export const ZH: Record<string, string> = {
   'Dunkel': '深色',
   'Hell': '浅色',
   'Sprache': '语言',
+  'Default-Palette für Effekte ohne pal= verwenden': '无内置调色板的效果使用默认调色板',
+  'Beim Wechsel wird für Effekte ohne pal= die Palette 0 (Default) gesetzt. Aus: aktuelle Palette bleibt.':
+    '开启后，切换到无内置调色板（元数据无 pal=）的效果时，调色板设为 0（默认）；关闭时保留当前调色板。',
   'Beim Schließen im Infobereich weiterlaufen': '关闭窗口后在托盘中继续运行',
   'Das Tray-Symbol bietet Ein/Aus und Helligkeit für alle Geräte.': '托盘图标可控制所有设备的开关和亮度。',
   'Im Infobereich weiterlaufen': '在托盘中继续运行',
