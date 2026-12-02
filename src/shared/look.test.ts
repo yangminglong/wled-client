@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from './i18n';
 import { actionPatch, cleanAction, cleanLook, commonNames, copySummary, copyTargets, failureSummary, lookFrom, lookPatch, type Look } from './look';
 import type { DeviceGroup, DeviceSnapshot, DeviceStatic, WledSegment, WledState } from './types';
+
+afterEach(() => setLanguage('de'));
 
 const ST: DeviceStatic = {
   effects: ['Solid', 'Blink', 'Rainbow', 'Aurora'],
@@ -178,6 +181,13 @@ describe('actionPatch', () => {
           { id: 3, fx: 1, col: [[255, 0, 0, 0]] },
         ],
       },
+    });
+  });
+
+  it('ordnet auch im chinesischen Modus weiterhin den englischen Originalnamen zu', () => {
+    setLanguage('zh');
+    expect(actionPatch({ kind: 'effect', name: 'Rainbow' }, targetState, SOLID_ELSEWHERE)).toEqual({
+      patch: { seg: [{ id: 0, fx: 2 }, { id: 3, fx: 2 }] },
     });
   });
 

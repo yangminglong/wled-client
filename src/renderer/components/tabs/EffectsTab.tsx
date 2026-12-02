@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { key, t } from '../../../shared/i18n';
+import { fxLabel, fxName, paletteName } from '../../../shared/fx-zh';
 import type { DeviceSnapshot, DeviceStatic, WledState } from '../../../shared/types';
 import { send, usePalx } from '../../lib/store';
 import { effectList, paletteGradient, paletteList, parseFx, segPatch, viewSeg } from '../../lib/wled';
@@ -38,12 +39,20 @@ export function EffectsTab({ device, state, st }: { device: DeviceSnapshot; stat
   const palx = usePalx(device, true);
 
   const shownFx = effects.filter((e) => {
-    if (q && !e.name.toLowerCase().includes(q.toLowerCase())) return false;
+    if (q) {
+      const lower = q.toLowerCase();
+      // 中文界面同时接受中文译名和英文原名。
+      if (!e.name.toLowerCase().includes(lower) && !fxName(e.name).toLowerCase().includes(lower)) return false;
+    }
     if (!filter) return true;
     if (filter === 'pal') return e.palette;
     return e.flags.includes(filter);
   });
-  const shownPal = palettes.filter((p) => !pq || p.name.toLowerCase().includes(pq.toLowerCase()));
+  const shownPal = palettes.filter((p) => {
+    if (!pq) return true;
+    const lower = pq.toLowerCase();
+    return p.name.toLowerCase().includes(lower) || paletteName(p.name).toLowerCase().includes(lower);
+  });
 
   useEffect(() => {
     activeFx.current?.scrollIntoView({ block: 'nearest' });
@@ -53,7 +62,8 @@ export function EffectsTab({ device, state, st }: { device: DeviceSnapshot; stat
   }, [seg.pal, st]);
 
   const sendSeg = (fields: Record<string, unknown>, key?: string) => send(device.id, segPatch(state, fields), key);
-  const fxName = st?.effects[seg.fx] ?? t('Effekt {n}', { n: seg.fx });
+  const fxRaw = st?.effects[seg.fx] ?? '';
+  const fxTitle = fxRaw ? fxName(fxRaw) : t('Effekt {n}', { n: seg.fx });
 
   return (
     <div className="fx-layout">
@@ -72,22 +82,26 @@ export function EffectsTab({ device, state, st }: { device: DeviceSnapshot; stat
         </div>
         <div className="list">
           {!st && <ListSkeleton />}
-          {shownFx.map((e) => (
-            <button
-              key={e.id}
-              ref={e.id === seg.fx ? activeFx : undefined}
-              className={`list-item${e.id === seg.fx ? ' active' : ''}`}
-              onClick={() => sendSeg({ fx: e.id, fxdef: true })}
-            >
-              <span className="li-name">{e.name}</span>
-              <span className="li-flags">
-                {e.palette && <Icon name="palette" size={13} />}
-                {e.flags.includes('2') && <span className="badge">2D</span>}
-                {e.flags.includes('v') && <span className="badge">♪</span>}
-                {e.flags.includes('f') && <span className="badge">♫</span>}
-              </span>
-            </button>
-          ))}
+          {shownFx.map((e) => {
+            const label = fxName(e.name);
+            return (
+              <button
+                key={e.id}
+                ref={e.id === seg.fx ? activeFx : undefined}
+                className={`list-item${e.id === seg.fx ? ' active' : ''}`}
+                title={label === e.name ? undefined : e.name}
+                onClick={() => sendSeg({ fx: e.id, fxdef: true })}
+              >
+                <span className="li-name">{label}</span>
+                <span className="li-flags">
+                  {e.palette && <Icon name="palette" size={13} />}
+                  {e.flags.includes('2') && <span className="badge">2D</span>}
+                  {e.flags.includes('v') && <span className="badge">♪</span>}
+                  {e.flags.includes('f') && <span className="badge">♫</span>}
+                </span>
+              </button>
+            );
+          })}
           {st && shownFx.length === 0 && <p className="muted small pad">{t('Kein Effekt passt zur Suche.')}</p>}
         </div>
       </section>
@@ -95,7 +109,7 @@ export function EffectsTab({ device, state, st }: { device: DeviceSnapshot; stat
       <div className="fx-side">
         <section className="panel">
           <div className="panel-head">
-            <h3>{fxName}</h3>
+            <h3>{fxTitle}</h3>
           </div>
           {meta.sliders.length === 0 && meta.options.length === 0 && (
             <p className="muted small">{t('Dieser Effekt hat keine eigenen Einstellungen.')}</p>
@@ -106,39 +120,43 @@ export function EffectsTab({ device, state, st }: { device: DeviceSnapshot; stat
             return (
               <div className="field" key={sl.key}>
                 <span>
-                  {t(sl.label)} <span className="val">{value}</span>
+                  {fxLabel(t(sl.label))} <span className="val">{value}</span>
                 </span>
-                <Slider value={value} max={max} label={t(sl.label)} onChange={(v) => sendSeg({ [sl.key]: v }, `seg-${sl.key}`)} />
+                <Slider value={value} max={max} label={fxLabel(t(sl.label))} onChange={(v) => sendSeg({ [sl.key]: v }, `seg-${sl.key}`)} />
               </div>
             );
           })}
           {meta.options.map((o) => (
             <div className="pop-row" key={o.key}>
-              <span>{t(o.label)}</span>
-              <Toggle checked={!!seg[o.key]} label={t(o.label)} onChange={(v) => sendSeg({ [o.key]: v })} />
+              <span>{fxLabel(t(o.label))}</span>
+              <Toggle checked={!!seg[o.key]} label={fxLabel(t(o.label))} onChange={(v) => sendSeg({ [o.key]: v })} />
             </div>
           ))}
         </section>
 
         <section className={`panel list-panel${meta.usesPalette ? '' : ' dimmed'}`}>
           <div className="panel-head">
-            <h3>{meta.usesPalette ? t(meta.paletteLabel) : t('Palette')}</h3>
+            <h3>{fxLabel(meta.usesPalette ? t(meta.paletteLabel) : t('Palette'))}</h3>
             {!meta.usesPalette && <span className="muted small">{t('vom aktuellen Effekt nicht genutzt')}</span>}
           </div>
           <SearchInput value={pq} onChange={setPq} placeholder={t('Palette suchen')} />
           <div className="list palettes">
             {!st && <ListSkeleton />}
-            {shownPal.map((p) => (
-              <button
-                key={p.id}
-                ref={p.id === seg.pal ? activePal : undefined}
-                className={`pal-item${p.id === seg.pal ? ' active' : ''}`}
-                onClick={() => sendSeg({ pal: p.id })}
-              >
-                <span className="pal-name">{p.name}</span>
-                <span className="pal-bar" style={{ background: paletteGradient(palx?.[String(p.id)], seg) }} />
-              </button>
-            ))}
+            {shownPal.map((p) => {
+              const label = paletteName(p.name);
+              return (
+                <button
+                  key={p.id}
+                  ref={p.id === seg.pal ? activePal : undefined}
+                  className={`pal-item${p.id === seg.pal ? ' active' : ''}`}
+                  title={label === p.name ? undefined : p.name}
+                  onClick={() => sendSeg({ pal: p.id })}
+                >
+                  <span className="pal-name">{label}</span>
+                  <span className="pal-bar" style={{ background: paletteGradient(palx?.[String(p.id)], seg) }} />
+                </button>
+              );
+            })}
           </div>
         </section>
       </div>

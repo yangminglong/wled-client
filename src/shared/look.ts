@@ -3,6 +3,7 @@
 // Ohne Electron, damit Oberfläche und Hauptprozess dieselbe Rechnung nutzen und sie testbar bleibt.
 
 import { t } from './i18n';
+import { fxName, paletteName } from './fx-zh';
 import type { Color, DeviceGroup, DeviceSnapshot, DeviceStatic, WledSegment, WledState } from './types';
 
 export interface Look {
@@ -96,9 +97,9 @@ export function lookPatch(look: Look, state: WledState, st: DeviceStatic | null)
   if (!st) return { reason: t('Effektliste noch nicht geladen') };
   if (look.pal === null) return { reason: t('Eigene Paletten lassen sich nicht übertragen') };
   const fx = st.effects.indexOf(look.fx);
-  if (fx < 0) return { reason: t('Effekt „{name}“ gibt es dort nicht', { name: look.fx }) };
+  if (fx < 0) return { reason: t('Effekt „{name}“ gibt es dort nicht', { name: fxName(look.fx) }) };
   const pal = st.palettes.indexOf(look.pal);
-  if (pal < 0) return { reason: t('Palette „{name}“ gibt es dort nicht', { name: look.pal }) };
+  if (pal < 0) return { reason: t('Palette „{name}“ gibt es dort nicht', { name: paletteName(look.pal) }) };
   const { sx, ix, c1, c2, c3, o1, o2, o3 } = look;
   return {
     patch: {
@@ -163,12 +164,12 @@ export function actionPatch(action: GroupAction, state: WledState, st: DeviceSta
   if (!st) return { reason: t('Effektliste noch nicht geladen') };
   if (action.kind === 'palette') {
     const pal = indexOfName(st.palettes, action.name);
-    if (pal < 0) return { reason: t('Palette „{name}“ gibt es dort nicht', { name: action.name }) };
+    if (pal < 0) return { reason: t('Palette „{name}“ gibt es dort nicht', { name: paletteName(action.name) }) };
     return { patch: { seg: state.seg.map((s) => ({ id: s.id, pal })) } };
   }
   const name = action.kind === 'solid' ? SOLID : action.name;
   const fx = indexOfName(st.effects, name);
-  if (fx < 0) return { reason: t('Effekt „{name}“ gibt es dort nicht', { name }) };
+  if (fx < 0) return { reason: t('Effekt „{name}“ gibt es dort nicht', { name: fxName(name) }) };
   if (action.kind === 'effect') return { patch: { seg: state.seg.map((s) => ({ id: s.id, fx })) } };
   const [r, g, b] = action.color;
   return { patch: { seg: state.seg.map((s) => ({ id: s.id, fx, col: [[r, g, b, 0]] })) } };
