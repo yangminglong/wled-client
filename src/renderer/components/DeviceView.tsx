@@ -109,7 +109,7 @@ function SyncPopover({ device, state }: { device: DeviceSnapshot; state: WledSta
       trigger={(open, toggle) => (
         <button className={`chip-btn${u.send || u.recv ? ' on' : ''}${open ? ' open' : ''}`} onClick={toggle} title="UDP-Sync">
           <Icon name="sync" size={16} />
-          Sync
+          {t('Sync')}
         </button>
       )}
     >
@@ -279,12 +279,12 @@ export function DeviceView({ device, onEdit }: { device: DeviceSnapshot; onEdit:
               title={t('Live-Vorschau der LEDs')}
             >
               <Icon name="eye" size={16} />
-              Live
+              {t('Live')}
             </button>
             <CopyLookPopover device={device} state={state} st={st} />
             <button className="chip-btn" onClick={() => setShowInfo(true)} title={t('Geräteinformationen')}>
               <Icon name="info" size={16} />
-              Info
+              {t('Info')}
             </button>
             <span className="spacer" />
             <button className="chip-btn" onClick={() => wled.openDevicePage(device.id, 'ui')} title={t('Original-Weboberfläche des Geräts öffnen')}>
