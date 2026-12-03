@@ -24,6 +24,7 @@ export default defineConfig(({ command }) => ({
       input: {
         index: resolve(root, 'index.html'),
         flyout: resolve(root, 'flyout.html'),
+        settings: resolve(root, 'settings.html'),
       },
     },
   },

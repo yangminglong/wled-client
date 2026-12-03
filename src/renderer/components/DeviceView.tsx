@@ -21,18 +21,11 @@ const TABS: Array<{ id: TabId; label: string; icon: string }> = [
   { id: 'presets', label: key('Presets'), icon: 'bookmark' },
 ];
 
-const PAGES: Array<{ page: DevicePage; label: string }> = [
-  { page: 'settings', label: key('Übersicht') },
-  { page: 'wifi', label: key('WLAN') },
-  { page: 'leds', label: key('LED-Einstellungen') },
-  { page: '2D', label: key('2D-Konfiguration') },
-  { page: 'ui-settings', label: key('Oberfläche') },
-  { page: 'sync', label: key('Sync-Schnittstellen') },
-  { page: 'time', label: key('Zeit & Makros') },
-  { page: 'um', label: key('Usermods') },
-  { page: 'sec', label: key('Sicherheit & Updates') },
-  { page: 'cpal', label: key('Paletten-Editor') },
-  { page: 'edit', label: key('Datei-Editor') },
+/** Seiten des Geräts ohne eigene Fassung in dieser App (die Einstellungen haben ihr eigenes Fenster). */
+const DEVICE_TOOLS: Array<{ page: DevicePage; label: string; icon: string }> = [
+  { page: 'cpal', label: key('Paletten-Editor'), icon: 'palette' },
+  { page: 'edit', label: key('Datei-Editor'), icon: 'edit' },
+  { page: 'update', label: key('Firmware-Update'), icon: 'upload' },
 ];
 
 const NL_MODES = [key('Sofort'), key('Ausblenden'), key('Farbe überblenden'), key('Sonnenaufgang')];
@@ -312,43 +305,51 @@ export function DeviceView({ device, onEdit }: { device: DeviceSnapshot; onEdit:
               <Icon name="globe" size={16} />
               {t('Weboberfläche')}
             </button>
-            <Popover
-              align="right"
-              trigger={(open, toggle) => (
-                <button className={`chip-btn${open ? ' open' : ''}`} onClick={toggle} title={t('Geräteeinstellungen (WLED)')}>
-                  <Icon name="gear" size={16} />
-                  {t('Einstellungen')}
-                  <Icon name="chevron" size={14} />
-                </button>
-              )}
-            >
-              {(close) => (
-                <div className="menu">
-                  {PAGES.map((p) => (
+            <div className="split">
+              <button className="chip-btn" onClick={() => wled.openSettings(device.id)} title={t('Geräteeinstellungen (WLED)')}>
+                <Icon name="gear" size={16} />
+                {t('Einstellungen')}
+              </button>
+              <Popover
+                align="right"
+                trigger={(open, toggle) => (
+                  <button className={`chip-btn${open ? ' open' : ''}`} onClick={toggle} title={t('Weitere Optionen')} aria-label={t('Weitere Optionen')} aria-expanded={open}>
+                    <Icon name="chevron" size={14} />
+                  </button>
+                )}
+              >
+                {(close) => (
+                  <div className="menu">
+                    <div className="menu-label">{t('Weboberfläche des Geräts')}</div>
+                    {DEVICE_TOOLS.map((p) => (
+                      <button
+                        key={p.page}
+                        className="menu-item"
+                        onClick={() => {
+                          close();
+                          wled.openDevicePage(device.id, p.page);
+                        }}
+                      >
+                        <Icon name={p.icon} size={16} />
+                        {t(p.label)}
+                      </button>
+                    ))}
+                    <div className="menu-sep" />
+                    <div className="menu-label">{t('In dieser App')}</div>
                     <button
-                      key={p.page}
                       className="menu-item"
                       onClick={() => {
                         close();
-                        wled.openDevicePage(device.id, p.page);
+                        onEdit();
                       }}
                     >
-                      {t(p.label)}
+                      <Icon name="edit" size={16} />
+                      {t('Name & Adresse in dieser App …')}
                     </button>
-                  ))}
-                  <div className="menu-sep" />
-                  <button
-                    className="menu-item"
-                    onClick={() => {
-                      close();
-                      onEdit();
-                    }}
-                  >
-                    {t('Name & Adresse in dieser App …')}
-                  </button>
-                </div>
-              )}
-            </Popover>
+                  </div>
+                )}
+              </Popover>
+            </div>
           </div>
 
           <LiveStrip device={device} live={settings.liveView && online} />

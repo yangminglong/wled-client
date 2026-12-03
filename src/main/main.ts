@@ -28,6 +28,7 @@ import { PlanManager } from './plan';
 import { Store } from './store';
 import { cleanSettings } from './store-data';
 import { Updater } from './updater';
+import { SettingsWindows, type ShadowRequest } from './settings';
 
 // Ein unerwarteter Fehler im Hauptprozess wird protokolliert, statt Electrons modales Fehlerfenster
 // zu öffnen: Das blockiert den Hauptprozess, und die App lässt sich nicht mehr beenden.
@@ -81,6 +82,7 @@ let groups: GroupManager;
 let roomPlan: PlanManager;
 let updater: Updater;
 const scanner = new Scanner();
+let settingsWin: SettingsWindows;
 let mainWin: BrowserWindow | null = null;
 let flyoutWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -460,6 +462,33 @@ function applyTheme(): void {
 const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 100;
 const isPatch = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** Anfragen an die Schattenseiten: Seite, Aktion, Feldnamen und Struktur-Änderungen fest einschränken. */
+const SHADOW_ACTIONS = new Set(['snapshot', 'edit', 'submit']);
+const SHADOW_OPS = new Set(['rows', 'remote-add', 'remote-remove', 'advanced', 'custom-starts', 'generate']);
+const SHADOW_LISTS = new Set(['bus', 'com', 'btn', 'net', 'remote', 'panel']);
+
+function isShadowRequest(v: unknown): v is ShadowRequest {
+  if (!isPatch(v) || typeof v.action !== 'string' || !SHADOW_ACTIONS.has(v.action)) return false;
+  if (typeof v.page !== 'string' || !['leds', 'wifi', '2D'].includes(v.page)) return false;
+  if (v.changes !== undefined) {
+    if (!isPatch(v.changes) || Object.keys(v.changes).length > 800) return false;
+    for (const [name, value] of Object.entries(v.changes)) {
+      if (!/^[A-Za-z0-9]{1,10}$/.test(name) || !(typeof value === 'boolean' || (typeof value === 'string' && value.length <= 256))) return false;
+    }
+  }
+  if (v.ops !== undefined) {
+    if (!Array.isArray(v.ops) || v.ops.length > 30) return false;
+    for (const op of v.ops) {
+      if (!isPatch(op) || typeof op.op !== 'string' || !SHADOW_OPS.has(op.op)) return false;
+      if (op.op === 'rows' && (typeof op.list !== 'string' || !SHADOW_LISTS.has(op.list) || (op.delta !== 1 && op.delta !== -1))) return false;
+      if (op.op === 'remote-add' && !(typeof op.mac === 'string' && /^[0-9A-Fa-f]{12}$/.test(op.mac))) return false;
+      if (op.op === 'remote-remove' && !(typeof op.name === 'string' && /^RM[0-9]$/.test(op.name))) return false;
+      if ((op.op === 'advanced' || op.op === 'custom-starts') && typeof op.on !== 'boolean') return false;
+    }
+  }
+  return true;
+}
+
 function registerIpc(): void {
   ipcMain.handle('snapshot', () => ({
     devices: manager.list(),
@@ -540,6 +569,37 @@ function registerIpc(): void {
   ipcMain.on('page', (_e, id: unknown, page: unknown) => {
     if (isId(id) && typeof page === 'string' && Object.hasOwn(PAGE_PATHS, page)) openDevicePage(id, page as DevicePage);
   });
+  ipcMain.on('settings-open', (_e, id: unknown) => {
+    if (isId(id)) settingsWin?.open(id);
+  });
+  ipcMain.on('settings-dirty', (_e, id: unknown, dirty: unknown) => {
+    if (isId(id)) settingsWin?.setDirty(id, dirty === true);
+  });
+  ipcMain.handle('settings-info', (_e, id: unknown) => (isId(id) ? settingsWin?.info(id) ?? null : null));
+  ipcMain.handle('settings-cfg', (_e, id: unknown) => (isId(id) ? settingsWin?.load(id) : { ok: false, error: t('Gerät nicht gefunden') }));
+  ipcMain.handle('settings-save', (_e, id: unknown, payload: unknown) =>
+    isId(id) && isPatch(payload) ? settingsWin?.save(id, payload) : { ok: false, error: t('Ungültig') },
+  );
+  ipcMain.handle('settings-unlock', (_e, id: unknown, pin: unknown) =>
+    isId(id) && typeof pin === 'string' && /^\d{4}$/.test(pin)
+      ? settingsWin?.unlock(id, pin)
+      : { ok: false, error: t('PIN muss aus 4 Ziffern bestehen') },
+  );
+  ipcMain.handle('settings-pin', (_e, id: unknown, pin: unknown, otaPass: unknown) =>
+    isId(id) && (pin === null || (typeof pin === 'string' && /^\d{4}$/.test(pin))) && (otaPass === undefined || (typeof otaPass === 'string' && otaPass.length <= 32))
+      ? settingsWin?.setPin(id, pin, otaPass || undefined)
+      : { ok: false, error: t('PIN muss aus 4 Ziffern bestehen') },
+  );
+  ipcMain.handle('settings-scan', (_e, id: unknown) => (isId(id) ? settingsWin?.scan(id) : { ok: false, error: t('Gerät nicht gefunden') }));
+  ipcMain.handle('settings-backup', (_e, id: unknown, what: unknown) =>
+    isId(id) && (what === 'presets' || what === 'cfg') ? settingsWin?.backup(id, what) : { ok: false, error: t('Ungültig') },
+  );
+  ipcMain.handle('settings-restore', (_e, id: unknown, what: unknown) =>
+    isId(id) && (what === 'presets' || what === 'cfg') ? settingsWin?.restore(id, what) : { ok: false, error: t('Ungültig') },
+  );
+  ipcMain.handle('settings-shadow', (_e, id: unknown, req: unknown) =>
+    isId(id) && isShadowRequest(req) ? settingsWin?.shadow(id, req) : { ok: false, error: 'load', detail: t('Ungültig') },
+  );
   ipcMain.handle('settings-get', () => store.getSettings());
   ipcMain.handle('settings-set', (_e, patch: unknown) => applySettings(patch));
   ipcMain.on('show-main', (_e, id: unknown) => showMain(isId(id) ? id : undefined));
@@ -653,6 +713,19 @@ if (!app.requestSingleInstanceLock()) {
     });
     updater.schedule(store.getSettings().autoUpdate);
     registerIpc();
+    settingsWin = new SettingsWindows({
+      rendererDir: RENDERER_DIR,
+      preload: PRELOAD,
+      shadowPreload: path.join(__dirname, 'shadow-preload.cjs'),
+      devUrl: DEV_URL,
+      iconPath: path.join(RESOURCES, 'icon.ico'),
+      partition: DEVICE_PARTITION,
+      name: (id) => manager.get(id)?.displayName ?? id,
+      host: (id) => manager.get(id)?.host,
+      openWebPage: (id, page) => openDevicePage(id, page),
+      refresh: (id) => void manager.get(id)?.loadStatic(),
+      secure: secureWebContents,
+    });
     manager.init();
     createTray();
     links = new LinkRunner({

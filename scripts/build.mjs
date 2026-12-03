@@ -5,7 +5,11 @@ import { pathToFileURL } from 'node:url';
 import { build as viteBuild } from 'vite';
 
 export const mainOptions = {
-  entryPoints: { main: 'src/main/main.ts', preload: 'src/preload/preload.ts' },
+  entryPoints: {
+    main: 'src/main/main.ts',
+    preload: 'src/preload/preload.ts',
+    'shadow-preload': 'src/preload/shadow-preload.ts',
+  },
   outdir: 'dist-electron',
   outExtension: { '.js': '.cjs' },
   bundle: true,

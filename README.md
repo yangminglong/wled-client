@@ -31,7 +31,8 @@ automations.**
   Scheduler
 - **Everything the web UI does** — colors (wheel, RGBW, CCT), all effects with their own sliders and options,
   palettes with previews, segments, presets and playlists, nightlight, UDP sync, live LED preview
-- **Device settings and web UI** in their own window
+- **Device settings in your language** — the WLED settings (LED, Wi-Fi, 2D, interfaces, time, usermods, security) in their
+  own window, translated like the rest of the app; the device's own web pages stay one click away
 - **Discovery** via mDNS and the WLED node list; devices on other subnets by IP or address-range scan
 - **Light and dark theme**, **English, German and Chinese** (effect and palette names included), **automatic updates**
 

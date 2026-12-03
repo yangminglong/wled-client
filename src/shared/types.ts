@@ -2,6 +2,7 @@
 // Die WLED-Felder folgen der JSON-API (https://kno.wled.ge/interfaces/json-api/).
 
 import type { CopyResult, GroupAction, Look } from './look';
+import type { ShadowChanges, ShadowLoadError, ShadowOp, ShadowPage, ShadowResult, ShadowSnapshot } from './settings-shadow';
 
 export type Color = number[]; // [r, g, b] oder [r, g, b, w]
 
@@ -280,7 +281,65 @@ export interface Snapshot {
   update: UpdateState;
 }
 
-/** Was das Preload-Skript als window.wled bereitstellt. */
+/** Ergebnis des Einstellungsfensters: Konfiguration geladen (siehe main/settings.ts). */
+export interface SettingsLoadResult {
+  ok: boolean;
+  cfg?: Record<string, unknown>;
+  /** Gerät verlangt den Einstellungs-PIN. */
+  locked?: boolean;
+  /** Es ist ein Einstellungs-PIN gesetzt (leer nur bei sehr alter Firmware). */
+  pinSet?: boolean;
+  /** I²C-/SPI-Pins für Usermods sind konfiguriert — eine JSON-Speicherung würde sie löschen. */
+  hwPins?: boolean;
+  error?: string;
+}
+
+export interface SettingsSaveResult {
+  ok: boolean;
+  /** Konfiguration nach dem Speichern (vom Gerät neu gelesen). */
+  cfg?: Record<string, unknown>;
+  locked?: boolean;
+  /** Gerät hat den Schreibzugriff abgelehnt (kein lokales Netz). */
+  denied?: boolean;
+  error?: string;
+}
+
+export interface SettingsUnlockResult {
+  ok: boolean;
+  /** PIN falsch; `retryAfterMs` ist die Sperrzeit der Firmware nach einem Fehlversuch. */
+  locked?: boolean;
+  retryAfterMs?: number;
+  denied?: boolean;
+  error?: string;
+}
+
+export interface SettingsPinResult {
+  ok: boolean;
+  locked?: boolean;
+  denied?: boolean;
+  /** OTA gesperrt und die OTA-Passphrase fehlt oder ist falsch. */
+  password?: boolean;
+  error?: string;
+}
+
+export interface SettingsNetwork {
+  ssid: string;
+  rssi: number;
+  channel: number;
+  enc: number;
+  bssid: string;
+}
+
+export interface SettingsBackupResult {
+  ok: boolean;
+  canceled?: boolean;
+  /** cfg.json wiederhergestellt: das Gerät startet neu. */
+  reboot?: boolean;
+  /** Beim Wiederherstellen: das Gerät verlangt erst den Einstellungs-PIN. */
+  locked?: boolean;
+  error?: string;
+}
+
 export interface WledBridge {
   getSnapshot(): Promise<Snapshot>;
   onDevices(cb: (devices: DeviceSnapshot[]) => void): () => void;
@@ -319,6 +378,26 @@ export interface WledBridge {
   setLiveView(id: string | null): void;
   onLive(cb: (id: string, frame: Uint8Array) => void): () => void;
   openDevicePage(id: string, page: DevicePage): void;
+  /** Native (übersetzte) Einstellungen öffnen. */
+  openSettings(id: string): void;
+  settingsInfo(id: string): Promise<{ host: string; name: string } | null>;
+  settingsCfg(id: string): Promise<SettingsLoadResult>;
+  settingsSave(id: string, payload: Record<string, unknown>): Promise<SettingsSaveResult>;
+  settingsUnlock(id: string, pin: string): Promise<SettingsUnlockResult>;
+  /** PIN setzen (`pin`) oder entfernen (`null`); bei gesperrtem OTA mit Passphrase. */
+  settingsSetPin(id: string, pin: string | null, otaPass?: string): Promise<SettingsPinResult>;
+  settingsScan(id: string): Promise<{ ok: boolean; networks?: SettingsNetwork[]; error?: string }>;
+  /** LED-, WLAN- und 2D-Seite: Momentaufnahme, Änderungen vorgeben oder Speichern der Geräteseite. */
+  settingsShadow(
+    id: string,
+    req: { action: 'snapshot' | 'edit' | 'submit'; page: ShadowPage; changes?: ShadowChanges; ops?: ShadowOp[] },
+  ): Promise<{ ok: boolean; error?: ShadowLoadError; detail?: string; snapshot?: ShadowSnapshot; errors?: Array<{ name?: string; op?: string; message: string }>; result?: ShadowResult }>;
+  settingsBackup(id: string, what: 'presets' | 'cfg'): Promise<SettingsBackupResult>;
+  settingsRestore(id: string, what: 'presets' | 'cfg'): Promise<SettingsBackupResult>;
+  /** Meldet ungespeicherte Änderungen, damit das Fenster vor dem Schließen nachfragt. */
+  settingsDirty(id: string, dirty: boolean): void;
+  /** Das Einstellungsfenster hat den Fokus zurückerhalten: Gerätestand neu lesen. */
+  onSettingsFocus(cb: () => void): () => void;
   getSettings(): Promise<AppSettings>;
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
   onSettings(cb: (settings: AppSettings) => void): () => void;
