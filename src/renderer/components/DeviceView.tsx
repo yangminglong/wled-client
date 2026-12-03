@@ -138,16 +138,26 @@ function SyncPopover({ device, state }: { device: DeviceSnapshot; state: WledSta
 function LiveStrip({ device, live }: { device: DeviceSnapshot; live: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hasFrame, setHasFrame] = useState(false);
+  /** Nur das neueste Bild behalten: Die Frames kommen über IPC in unregelmäßigen Abständen an. */
+  const pending = useRef<Uint8Array | null>(null);
+  const raf = useRef(0);
 
   useEffect(() => {
     setHasFrame(false);
+    pending.current = null;
     if (!live) return;
-    return wled.onLive((id, frame) => {
-      if (id !== device.id || !canvas.current) return;
+
+    // Einmal pro Bildschirmaktualisierung zeichnen statt bei jedem IPC-Ereignis: So landet jeder
+    // sichtbare Stand genau einmal auf dem Schirm, auch wenn mehrere Frames in einem Zug eintreffen.
+    const paint = () => {
+      raf.current = 0;
+      const frame = pending.current;
+      pending.current = null;
+      const el = canvas.current;
+      if (!frame || !el) return;
       const offset = frame[1] === 2 ? 4 : 2;
       const n = Math.floor((frame.length - offset) / 3);
       if (n <= 0) return;
-      const el = canvas.current;
       if (el.width !== n) {
         el.width = n;
         el.height = 1;
@@ -163,7 +173,18 @@ function LiveStrip({ device, live }: { device: DeviceSnapshot; live: boolean }) 
       }
       ctx.putImageData(img, 0, 0);
       setHasFrame(true);
+    };
+
+    const off = wled.onLive((id, frame) => {
+      if (id !== device.id) return;
+      pending.current = frame;
+      if (!raf.current) raf.current = requestAnimationFrame(paint);
     });
+    return () => {
+      off();
+      if (raf.current) cancelAnimationFrame(raf.current);
+      raf.current = 0;
+    };
   }, [device.id, live]);
 
   // Ohne Live-Daten: die Segmente mit ihrer ersten Farbe.

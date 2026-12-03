@@ -16,8 +16,15 @@ import { cleanPalx, cleanPresets, cleanState, finite, isObj, isStringArray, isWl
 
 const HTTP_TIMEOUT_MS = 8000;
 const HTTP_GAP_MS = 80;
-const PING_INTERVAL_MS = 10_000;
-const LIVE_MIN_INTERVAL_MS = 40;
+/**
+ * Bewusst kein WS-Ping: Beantwortet die WLED-Firmware einen PING mit PONG, verkeilt sich in
+ * ihrem WebSocket-Stack die Sendeschlange — Live-Frames und Textantworten bleiben dauerhaft
+ * aus (am Gerät reproduzierbar). Stattdessen ein Anwendungs-Herzschlag, auf den WLED mit
+ * einer Textnachricht antwortet.
+ */
+const HEARTBEAT_MS = 15_000;
+/** Zwei ausbleibende Antworten: Verbindung gilt als tot. */
+const HEARTBEAT_TIMEOUT_MS = 35_000;
 /** Wie lange Aktionen (Speichern, Löschen, Neustart) auf die Bestätigung des Geräts warten. */
 const CONFIRM_TIMEOUT_MS = 5000;
 /** Obergrenze für Antworten — ein fehlerhaftes Gerät soll den Speicher nicht füllen. */
@@ -166,8 +173,11 @@ export class DeviceConnection extends EventEmitter {
   /** Gilt bis zum nächsten stop(): Danach startet keine Anfrage dieser Sitzung mehr, Ergebnisse noch laufender werden verworfen. */
   private session = new AbortController();
   private reconnectTimer: NodeJS.Timeout | null = null;
-  private pingTimer: NodeJS.Timeout | null = null;
-  private awaitingPong = false;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
+  /** Letzte eingehende Nachricht (beliebiger Art) — Grundlage der Lebenszeichen-Prüfung. */
+  private lastInbound = 0;
+  /** Letzter Live-Frame — solange er fällt, braucht es keinen zusätzlichen Herzschlag. */
+  private lastLiveAt = 0;
   private backoff = 1000;
   private connectedAt = 0;
   private closed = false;
@@ -175,7 +185,6 @@ export class DeviceConnection extends EventEmitter {
   private sending = false;
   private waiter: ((msg: Record<string, unknown> | null) => void) | null = null;
   private liveWanted = false;
-  private lastLive = 0;
   private staticLoading: Promise<void> | null = null;
   private loadedVer?: string;
   private loadedCounts = '';
@@ -282,7 +291,9 @@ export class DeviceConnection extends EventEmitter {
     ws.on('open', () => {
       if (this.ws !== ws) return;
       this.connectedAt = Date.now();
-      this.startPing(ws);
+      this.lastInbound = Date.now();
+      this.lastLiveAt = this.lastInbound;
+      this.startHeartbeat(ws);
       if (this.liveWanted) this.rawSend({ lv: true });
       void this.pump();
     });
@@ -290,16 +301,13 @@ export class DeviceConnection extends EventEmitter {
       if (this.ws !== ws) return;
       this.onMessage(data as Buffer, isBinary);
     });
-    ws.on('pong', () => {
-      this.awaitingPong = false;
-    });
     ws.on('error', (err) => {
       if (this.ws === ws) this.error = err.message;
     });
     ws.on('close', () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      this.stopPing();
+      this.stopHeartbeat();
       this.releaseWaiter(null);
       void this.onDisconnect();
     });
@@ -331,30 +339,38 @@ export class DeviceConnection extends EventEmitter {
     }
   }
 
-  private startPing(ws: WebSocket): void {
-    this.stopPing();
-    this.awaitingPong = false;
-    this.pingTimer = setInterval(() => {
-      if (this.awaitingPong) {
-        ws.terminate(); // keine Antwort seit dem letzten Ping: Gerät weg
+  /**
+   * Anwendungs-Herzschlag: WLED beantwortet ein Textkommando „p“ (unter 10 Zeichen, beginnt mit
+   * p) mit „pong“ — winzig, ohne Zustands-Broadcast und ohne MQTT-Verkehr. Kein ws.ping(),
+   * siehe Kommentar an HEARTBEAT_MS.
+   */
+  private startHeartbeat(ws: WebSocket): void {
+    this.stopHeartbeat();
+    this.lastInbound = Date.now();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+      const now = Date.now();
+      if (now - this.lastInbound > HEARTBEAT_TIMEOUT_MS) {
+        ws.terminate(); // keine Antwort mehr: Gerät weg
         return;
       }
-      this.awaitingPong = true;
+      // Laufen Live-Frames, belegen sie die Verbindung bereits — dann kein zusätzlicher Verkehr.
+      if (this.liveWanted && now - this.lastLiveAt < 2000) return;
       try {
-        ws.ping();
+        this.ws?.send('p');
       } catch {
-        ws.terminate();
+        /* close-Handler übernimmt */
       }
-    }, PING_INTERVAL_MS);
+    }, HEARTBEAT_MS);
   }
 
-  private stopPing(): void {
-    if (this.pingTimer) clearInterval(this.pingTimer);
-    this.pingTimer = null;
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
   }
 
   private clearTimers(): void {
-    this.stopPing();
+    this.stopHeartbeat();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.presetsTimer) clearTimeout(this.presetsTimer);
     if (this.staticRetryTimer) clearTimeout(this.staticRetryTimer);
@@ -372,11 +388,13 @@ export class DeviceConnection extends EventEmitter {
   // ---------------------------------------------------------------- Eingehend
 
   private onMessage(data: Buffer, isBinary: boolean): void {
+    const now = Date.now();
+    this.lastInbound = now;
     if (isBinary) {
       if (data[0] !== 0x4c /* 'L' */) return;
-      const now = Date.now();
-      if (now - this.lastLive < LIVE_MIN_INTERVAL_MS) return;
-      this.lastLive = now;
+      this.lastLiveAt = now;
+      // Nicht drosseln: Das Gerät sendet ohnehin nur alle 40 ms. Ein Zeitfenster in derselben Länge
+      // würde bei jedem WLAN-Jitter reguläre Frames verwerfen und das Bild in 40/80-ms-Sprünge zerlegen.
       this.emit('live', new Uint8Array(data));
       return;
     }
@@ -689,6 +707,7 @@ export class DeviceConnection extends EventEmitter {
   setLive(on: boolean): void {
     if (this.liveWanted === on) return;
     this.liveWanted = on;
+    this.lastLiveAt = Date.now();
     if (this.ws?.readyState === WebSocket.OPEN) this.rawSend({ lv: on });
   }
 }
