@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from './i18n';
 import { actionPatch, cleanAction, cleanLook, commonNames, copySummary, copyTargets, failureSummary, lookFrom, lookPatch, type Look } from './look';
 import type { DeviceGroup, DeviceSnapshot, DeviceStatic, WledSegment, WledState } from './types';
+
+afterEach(() => setLanguage('de'));
 
 const ST: DeviceStatic = {
   effects: ['Solid', 'Blink', 'Rainbow', 'Aurora'],
@@ -172,6 +175,50 @@ const SOLID_ELSEWHERE: DeviceStatic = { effects: ['Blink', 'Solid', 'Rainbow'], 
 describe('actionPatch', () => {
   it('setzt „Solid“ beim Namen und nur Farbe 1 mit Weiß 0 auf alle Segmente', () => {
     expect(actionPatch({ kind: 'solid', color: [255, 0, 0] }, targetState, SOLID_ELSEWHERE)).toEqual({
+      patch: {
+        seg: [
+          { id: 0, fx: 1, col: [[255, 0, 0, 0]] },
+          { id: 3, fx: 1, col: [[255, 0, 0, 0]] },
+        ],
+      },
+    });
+  });
+
+  it('ordnet auch im chinesischen Modus weiterhin den englischen Originalnamen zu', () => {
+    setLanguage('zh');
+    expect(actionPatch({ kind: 'effect', name: 'Rainbow' }, targetState, SOLID_ELSEWHERE)).toEqual({
+      patch: { seg: [{ id: 0, fx: 2 }, { id: 3, fx: 2 }] },
+    });
+  });
+
+  it('setzt bei Effekten ohne pal= die Default-Palette nur auf Wunsch', () => {
+    const withMeta: DeviceStatic = {
+      effects: ['Blink', 'Solid', 'Rainbow', 'Aurora'],
+      palettes: ['Party', 'Default'],
+      fxdata: [';!;', ';!;', '', 'Aurora@!,!;1,2,3;!;;sx=24,pal=50'],
+      presets: {},
+    };
+    expect(actionPatch({ kind: 'effect', name: 'Rainbow' }, targetState, withMeta, false)).toEqual({
+      patch: { seg: [{ id: 0, fx: 2 }, { id: 3, fx: 2 }] },
+    });
+    expect(actionPatch({ kind: 'effect', name: 'Rainbow' }, targetState, withMeta, true)).toEqual({
+      patch: { seg: [{ id: 0, fx: 2, pal: 0 }, { id: 3, fx: 2, pal: 0 }] },
+    });
+    // Aurora hat pal=50 und wird deshalb nicht auf Default zurückgesetzt.
+    expect(actionPatch({ kind: 'effect', name: 'Aurora' }, targetState, withMeta, true)).toEqual({
+      patch: { seg: [{ id: 0, fx: 3 }, { id: 3, fx: 3 }] },
+    });
+    // Ein bereits aktiver Effekt wird nicht neu gesetzt, also auch nicht auf Default zurückgestellt.
+    const alreadyRainbow = { ...targetState, seg: [{ ...targetState.seg[0], fx: 2 }, targetState.seg[1]] } as WledState;
+    expect(actionPatch({ kind: 'effect', name: 'Rainbow' }, alreadyRainbow, withMeta, true)).toEqual({
+      patch: { seg: [{ id: 0, fx: 2 }, { id: 3, fx: 2, pal: 0 }] },
+    });
+    // Auch ein Effekt ohne Palette-Anzeige zählt als „ohne pal=“.
+    expect(actionPatch({ kind: 'effect', name: 'Solid' }, targetState, withMeta, true)).toEqual({
+      patch: { seg: [{ id: 0, fx: 1, pal: 0 }, { id: 3, fx: 1, pal: 0 }] },
+    });
+    // Schnellfarbe soll weiterhin nur die Farbe ändern.
+    expect(actionPatch({ kind: 'solid', color: [255, 0, 0] }, targetState, withMeta, true)).toEqual({
       patch: {
         seg: [
           { id: 0, fx: 1, col: [[255, 0, 0, 0]] },

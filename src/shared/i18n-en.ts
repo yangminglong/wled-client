@@ -95,6 +95,9 @@ export const EN: Record<string, string> = {
   'Empfangen': 'Receive',
   'Sync senden': 'Send sync',
   'Sync empfangen': 'Receive sync',
+  'Sync': 'Sync',
+  'Live': 'Live',
+  'Info': 'Info',
   'Gruppen: senden {s}, empfangen {r} (ändern unter Einstellungen → Sync)':
     'Groups: send {s}, receive {r} (change in Settings → Sync)',
   'Live-Vorschau der LEDs': 'Live preview of the LEDs',
@@ -155,6 +158,7 @@ export const EN: Record<string, string> = {
   // Effekte und Paletten
   'Effekt': 'Effect',
   'Effekt {n}': 'Effect {n}',
+  'Option {n}': 'Option {n}',
   'Effekt suchen': 'Search effects',
   'Mit Palette': 'With palette',
   '♪ Lautstärke': '♪ Volume',
@@ -319,6 +323,9 @@ export const EN: Record<string, string> = {
   'Dunkel': 'Dark',
   'Hell': 'Light',
   'Sprache': 'Language',
+  'Default-Palette für Effekte ohne pal= verwenden': 'Use Default palette for effects without pal=',
+  'Beim Wechsel wird für Effekte ohne pal= die Palette 0 (Default) gesetzt. Aus: aktuelle Palette bleibt.':
+    'When on, effects without pal= switch to palette 0 (Default). When off, the current palette is kept.',
   'Beim Schließen im Infobereich weiterlaufen': 'Keep running in the tray when closed',
   'Das Tray-Symbol bietet Ein/Aus und Helligkeit für alle Geräte.': 'The tray icon offers power and brightness for all devices.',
   'Im Infobereich weiterlaufen': 'Keep running in the tray',

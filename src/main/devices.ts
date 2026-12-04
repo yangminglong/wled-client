@@ -188,7 +188,7 @@ export class DeviceManager extends EventEmitter {
 
   /** Schnellfarbe, Effekt oder Palette „für alle“ auf Geräte anwenden. */
   applyAll(action: GroupAction, ids: string[]): Promise<CopyResult[]> {
-    return this.applyEach(ids, (state, st) => actionPatch(action, state, st));
+    return this.applyEach(ids, (state, st) => actionPatch(action, state, st, this.store.getSettings().noPalUsesDefault));
   }
 
   setLive(ids: readonly string[]): void {

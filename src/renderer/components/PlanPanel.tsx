@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../shared/i18n';
 import { commonNames, failureSummary } from '../../shared/look';
+import { fxName } from '../../shared/fx-zh';
 import type { DeviceSnapshot, PlanPoint } from '../../shared/types';
 import { useStatic, wled } from '../lib/store';
 import { toast } from './controls';
@@ -93,7 +94,7 @@ export function PlanPanel({
       <ActionSelect
         label={t('Effekt …')}
         disabled={!online || !effects.length || busy}
-        options={effects.map((n) => ({ value: n, label: n }))}
+        options={effects.map((n) => ({ value: n, label: fxName(n) }))}
         onPick={(n) => void apply(n)}
       />
       <button className="link-btn" onClick={() => onOpen(device.id)}>

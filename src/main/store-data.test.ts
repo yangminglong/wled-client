@@ -53,9 +53,9 @@ describe('cleanSettings', () => {
   });
 
   it('übernimmt Ein/Aus-Einstellungen nur als Boolean', () => {
-    const flags = { closeToTray: false, startWithWindows: true, liveView: true, autoUpdate: false, trayHintShown: true };
+    const flags = { closeToTray: false, startWithWindows: true, liveView: true, noPalUsesDefault: true, autoUpdate: false, trayHintShown: true };
     expect(cleanSettings(flags)).toEqual(flags);
-    expect(cleanSettings({ closeToTray: 'nein', liveView: 1 })).toEqual({});
+    expect(cleanSettings({ closeToTray: 'nein', liveView: 1, noPalUsesDefault: 'nein' })).toEqual({});
   });
 
   it('übernimmt allowLinks nur als Boolean', () => {
@@ -70,6 +70,7 @@ describe('cleanSettings', () => {
 
   it('übernimmt Design und Sprache nur mit erlaubten Werten', () => {
     expect(cleanSettings({ theme: 'dark', language: 'en' })).toEqual({ theme: 'dark', language: 'en' });
+    expect(cleanSettings({ theme: 'light', language: 'zh' })).toEqual({ theme: 'light', language: 'zh' });
     expect(cleanSettings({ theme: 'light', language: 'system' })).toEqual({ theme: 'light', language: 'system' });
     expect(cleanSettings({ theme: 'blau', language: 'fr' })).toEqual({});
   });
@@ -92,7 +93,7 @@ describe('cleanSettings', () => {
 
 describe('DEFAULT_SETTINGS', () => {
   it('hat die bisherigen Standardwerte', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ closeToTray: true, startWithWindows: false, liveView: false, theme: 'system', language: 'system', autoUpdate: true, allowLinks: false, planOpen: false });
+    expect(DEFAULT_SETTINGS).toEqual({ closeToTray: true, startWithWindows: false, liveView: false, theme: 'system', language: 'system', noPalUsesDefault: false, autoUpdate: true, allowLinks: false, planOpen: false });
   });
 
   it('besteht die eigene Prüfung unverändert', () => {

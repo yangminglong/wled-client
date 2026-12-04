@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveView: false,
   theme: 'system',
   language: 'system',
+  noPalUsesDefault: false,
   autoUpdate: true,
   allowLinks: false,
   planOpen: false,
@@ -42,12 +43,12 @@ export function cleanDevices(raw: unknown): DeviceConfig[] {
 export function cleanSettings(raw: unknown): Partial<AppSettings> {
   const out: Partial<AppSettings> = {};
   if (!isObj(raw)) return out;
-  for (const k of ['closeToTray', 'startWithWindows', 'liveView', 'autoUpdate', 'allowLinks', 'planOpen', 'trayHintShown'] as const) {
+  for (const k of ['closeToTray', 'startWithWindows', 'liveView', 'noPalUsesDefault', 'autoUpdate', 'allowLinks', 'planOpen', 'trayHintShown'] as const) {
     const v = raw[k];
     if (typeof v === 'boolean') out[k] = v;
   }
   if (raw.theme === 'system' || raw.theme === 'dark' || raw.theme === 'light') out.theme = raw.theme;
-  if (raw.language === 'system' || raw.language === 'de' || raw.language === 'en') out.language = raw.language;
+  if (raw.language === 'system' || raw.language === 'de' || raw.language === 'en' || raw.language === 'zh') out.language = raw.language;
   if (typeof raw.selectedId === 'string') out.selectedId = raw.selectedId;
   if (typeof raw.selectedGroupId === 'string') out.selectedGroupId = raw.selectedGroupId;
   return out;

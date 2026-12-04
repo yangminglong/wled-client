@@ -861,12 +861,28 @@ try {
     await win.keyboard.press('Escape');
   });
 
-  await step('Sprachwechsel auf Englisch und zurück', async () => {
+  await step('Sprachwechsel auf Englisch, Chinesisch und zurück', async () => {
     await win.click('.sidebar-foot .settings-btn');
     await win.click('.modal .seg-switch button:has-text("English")');
     await win.waitForFunction(() => document.querySelector('.tab[data-tab="colors"]')?.textContent?.includes('Colors'));
     await fly.waitForFunction(() => /All (on|off)/.test(document.querySelector('.flyout-head .btn')?.textContent ?? ''));
     await win.screenshot({ path: path.join(SHOTS, '14-english.png') });
+    await win.click('.sidebar-foot .settings-btn');
+    await win.click('.modal .seg-switch button:has-text("简体中文")');
+    await win.waitForFunction(() => document.querySelector('.tab[data-tab="colors"]')?.textContent?.includes('颜色'));
+    await fly.waitForFunction(() => /全部(打开|关闭)/.test(document.querySelector('.flyout-head .btn')?.textContent ?? ''));
+    await win.screenshot({ path: path.join(SHOTS, '14-chinesisch.png') });
+    // Gerätetexte: Effektnamen, Parameter und Paletten kommen aus dem Firmware-JSON.
+    await win.click('.tab[data-tab="effects"]');
+    await win.waitForFunction(() => document.querySelector('.list .list-item .li-name')?.textContent === '纯色');
+    await win.waitForFunction(() => document.querySelector('.pal-name')?.textContent === '默认（随效果）');
+    const fxSearch = win.locator('.fx-layout .list-panel input').first();
+    await fxSearch.fill('彩虹');
+    await win.waitForSelector('.list .list-item:has-text("彩虹")');
+    await fxSearch.fill('Rainbow');
+    await win.waitForSelector('.list .list-item:has-text("彩虹")');
+    await fxSearch.fill('');
+    await win.click('.tab[data-tab="colors"]');
     await win.click('.sidebar-foot .settings-btn');
     await win.click('.modal .seg-switch button:has-text("Deutsch")');
     await win.waitForFunction(() => document.querySelector('.tab[data-tab="colors"]')?.textContent?.includes('Farben'));

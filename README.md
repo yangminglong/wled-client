@@ -33,7 +33,7 @@ automations.**
   palettes with previews, segments, presets and playlists, nightlight, UDP sync, live LED preview
 - **Device settings and web UI** in their own window
 - **Discovery** via mDNS and the WLED node list; devices on other subnets by IP or address-range scan
-- **Light and dark theme**, **English and German**, **automatic updates**
+- **Light and dark theme**, **English, German and Chinese** (effect and palette names included), **automatic updates**
 
 <p align="center"><img src="docs/groups.gif" width="860" alt="Groups: copy a look to a group, set a color and an effect for all members, dim the group" /></p>
 
@@ -109,7 +109,7 @@ Node.js ≥ 22 (Python with Pillow only for `npm run icons`).
 npm install
 npm run dev                     # Vite + Electron with hot reload
 npm run typecheck && npm test   # types and unit tests (Vitest)
-npm run i18n                    # every UI text needs an English entry in src/shared/i18n-en.ts
+npm run i18n                    # every UI text needs an entry in src/shared/i18n-en.ts and i18n-zh.ts
 npm run build && npm run e2e    # end-to-end test (Playwright) against simulated devices
 npm run dist                    # Windows installer into release/
 npm run mock                    # two simulated WLED devices on 127.0.0.1:8181 and :8182
@@ -133,7 +133,7 @@ Windows-App für alle WLED-Lampen im Netz: Seitenleiste mit Ein/Aus und Helligke
 Gruppen mit Gruppenansicht, Look übertragen, Raumplan mit Live-Farben, Links für Stream Deck und Automationen —
 dazu alles aus der WLED-Weboberfläche (Farben, Effekte, Paletten, Segmente, Presets, Playlists, Live-Vorschau).
 Installer unter [Releases](https://github.com/bangboomben/wled-client/releases/latest), ohne Administratorrechte.
-Oberfläche auf Deutsch und Englisch.
+Oberfläche auf Deutsch, Englisch und Chinesisch — inklusive Effektnamen und Paletten.
 
 ## Feedback
 

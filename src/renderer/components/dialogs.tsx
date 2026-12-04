@@ -405,6 +405,7 @@ export function AppSettingsDialog({ onClose }: { onClose: () => void }) {
     ['system', t('Wie Windows')],
     ['de', 'Deutsch'],
     ['en', 'English'],
+    ['zh', '简体中文'],
   ];
   return (
     <Modal
@@ -441,6 +442,19 @@ export function AppSettingsDialog({ onClose }: { onClose: () => void }) {
             </button>
           ))}
         </div>
+      </div>
+      <div className="setting-row">
+        <div>
+          <strong>{t('Default-Palette für Effekte ohne pal= verwenden')}</strong>
+          <p className="muted small">
+            {t('Beim Wechsel wird für Effekte ohne pal= die Palette 0 (Default) gesetzt. Aus: aktuelle Palette bleibt.')}
+          </p>
+        </div>
+        <Toggle
+          checked={s.noPalUsesDefault}
+          label={t('Default-Palette für Effekte ohne pal= verwenden')}
+          onChange={(v) => set({ noPalUsesDefault: v })}
+        />
       </div>
       <div className="setting-row">
         <div>

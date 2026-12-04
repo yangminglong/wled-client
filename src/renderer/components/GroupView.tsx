@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { groupMembers } from '../../shared/groups';
 import { t } from '../../shared/i18n';
+import { fxName, paletteName } from '../../shared/fx-zh';
 import { commonNames, copySummary, failureSummary, lookFrom, type GroupAction } from '../../shared/look';
 import type { DeviceGroup, DeviceSnapshot, DeviceStatic } from '../../shared/types';
 import { useStatics, wled } from '../lib/store';
@@ -19,8 +20,8 @@ function lookText(device: DeviceSnapshot, st: DeviceStatic | null): string {
   if (preset) return preset;
   if (!state.seg.length) return '';
   const seg = viewSeg(state);
-  const fx = st.effects[seg.fx] ?? '';
-  const pal = seg.pal < st.palettes.length ? (st.palettes[seg.pal] ?? '') : t('Eigene Palette');
+  const fx = fxName(st.effects[seg.fx] ?? '');
+  const pal = seg.pal < st.palettes.length ? paletteName(st.palettes[seg.pal] ?? '') : t('Eigene Palette');
   return [fx, pal].filter(Boolean).join(' · ');
 }
 
@@ -174,13 +175,13 @@ function ForAll({ members, statics }: { members: DeviceSnapshot[]; statics: Arra
         <ActionSelect
           label={t('Effekt für alle …')}
           disabled={!ready || busy}
-          options={effects.map((n) => ({ value: n, label: n }))}
+          options={effects.map((n) => ({ value: n, label: fxName(n) }))}
           onPick={(name) => void apply({ kind: 'effect', name })}
         />
         <ActionSelect
           label={t('Palette für alle …')}
           disabled={!ready || busy}
-          options={palettes.map((n) => ({ value: n, label: n }))}
+          options={palettes.map((n) => ({ value: n, label: paletteName(n) }))}
           onPick={(name) => void apply({ kind: 'palette', name })}
         />
         <ActionSelect
