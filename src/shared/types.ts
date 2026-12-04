@@ -384,8 +384,8 @@ export interface WledBridge {
   settingsCfg(id: string): Promise<SettingsLoadResult>;
   settingsSave(id: string, payload: Record<string, unknown>): Promise<SettingsSaveResult>;
   settingsUnlock(id: string, pin: string): Promise<SettingsUnlockResult>;
-  /** PIN setzen (`pin`) oder entfernen (`null`); bei gesperrtem OTA mit Passphrase. */
-  settingsSetPin(id: string, pin: string | null, otaPass?: string): Promise<SettingsPinResult>;
+  /** PIN setzen (`pin`) oder entfernen (`null`). */
+  settingsSetPin(id: string, pin: string | null): Promise<SettingsPinResult>;
   settingsScan(id: string): Promise<{ ok: boolean; networks?: SettingsNetwork[]; error?: string }>;
   /** LED-, WLAN- und 2D-Seite: Momentaufnahme, Änderungen vorgeben oder Speichern der Geräteseite. */
   settingsShadow(

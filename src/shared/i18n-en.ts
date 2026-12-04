@@ -4,6 +4,10 @@ export const EN: Record<string, string> = {
   // Allgemein
   'Abbrechen': 'Cancel',
   'Speichern': 'Save',
+  'Diese Seite speichern': 'Save this page',
+  'Weitere Seiten mit ungespeicherten Änderungen: {n}': 'Other pages with unsaved changes: {n}',
+  'Tabs nach links scrollen': 'Scroll tabs left',
+  'Tabs nach rechts scrollen': 'Scroll tabs right',
   'Löschen': 'Delete',
   'Entfernen': 'Remove',
   'Bearbeiten': 'Edit',
@@ -466,6 +470,7 @@ export const EN: Record<string, string> = {
   'Das Gerät verlangt den Einstellungs-PIN.': 'The device asks for the settings PIN.',
   'PIN ändern': 'Change PIN',
   'PIN ändern fehlgeschlagen': 'Changing the PIN failed',
+  'Die aktuellen Einstellungen konnten nicht gelesen werden. Der PIN wurde nicht geändert.': 'The current settings could not be read. The PIN was not changed.',
   'Gespeichert': 'Saved',
   'Speichert …': 'Saving …',
   'Lädt …': 'Loading …',
@@ -476,6 +481,9 @@ export const EN: Record<string, string> = {
   'Ungespeicherte Änderungen': 'Unsaved changes',
   'In den Einstellungen von {name} gibt es noch nicht gespeicherte Änderungen. Beim Schließen gehen sie verloren.':
     'There are unsaved changes in the settings of {name}. They will be lost when the window closes.',
+  'Trotzdem beenden': 'Quit anyway',
+  'In den Einstellungen von {names} gibt es noch nicht gespeicherte Änderungen. Beim Beenden der App gehen sie verloren.':
+    'There are unsaved changes in the settings of {names}. They will be lost when the app quits.',
   'Name & Adresse in dieser App …': 'Name & address in this app …',
   'Gruppe {n}': 'Group {n}',
   'Halbkugel': 'Hemisphere',
@@ -516,6 +524,10 @@ export const EN: Record<string, string> = {
   'Sichere zuerst die Konfiguration und die Presets von WLED!': 'Back up your WLED configuration and presets first!',
   'Helligkeit und Strom': 'Brightness & current',
   'LED-Ausgänge': 'LED outputs',
+  'LED-Bereiche': 'LED sections',
+  'Taster und Peripherie': 'Buttons & peripherals',
+  'Ausgang aufklappen': 'Expand output',
+  'Ausgang zuklappen': 'Collapse output',
   'Ausgang hinzufügen': 'Add output',
   'Entfernt den letzten Ausgang': 'Removes the last output',
   'Ausgang entfernen': 'Remove output',
@@ -550,7 +562,6 @@ export const EN: Record<string, string> = {
   'Neustart': 'Restart',
   'Gerät neu starten': 'Restart device',
   'PIN entfernt': 'PIN removed',
-  'OTA-Passphrase falsch.': 'Wrong OTA passphrase.',
   'Einstellungs-PIN': 'Settings PIN',
   'Das Gerät verlangt den PIN, bevor jemand seine Einstellungen öffnet oder ändert.':
     'The device asks for the PIN before anyone can open or change its settings.',
@@ -563,8 +574,6 @@ export const EN: Record<string, string> = {
   'PIN wirklich entfernen?': 'Really remove the PIN?',
   'PIN entfernen': 'Remove PIN',
   'OTA-Passphrase': 'OTA passphrase',
-  'OTA ist gesperrt: Das Gerät verlangt die gespeicherte Passphrase für jede Änderung auf dieser Seite.':
-    'OTA is locked: the device requires the stored passphrase for every change on this page.',
   'Fehlgeschlagen': 'Failed',
   'Konfiguration gesichert.': 'Configuration backed up.',
   'Presets gesichert.': 'Presets backed up.',

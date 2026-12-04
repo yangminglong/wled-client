@@ -1,11 +1,12 @@
 /** Bausteine der Einstellungsformulare: Abschnitte, Felder, Schalter, Listenzeilen und die Speichern-Leiste. */
 
-import { Children, cloneElement, Fragment, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, cloneElement, createContext, Fragment, isValidElement, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../../../shared/i18n';
 import { pairSizes, type SectionSize } from '../../../shared/settings-layout';
 import { Check } from '../controls';
 
 export interface SectionProps {
+  id?: string;
   title?: ReactNode;
   intro?: ReactNode;
   warn?: ReactNode;
@@ -15,9 +16,9 @@ export interface SectionProps {
   children: ReactNode;
 }
 
-export function Section({ title, intro, warn, actions, size = 'full', children }: SectionProps) {
+export function Section({ id, title, intro, warn, actions, size = 'full', children }: SectionProps) {
   return (
-    <section className={`st-sec${size === 'half' ? ' half' : ''}`}>
+    <section id={id} tabIndex={id ? -1 : undefined} className={`st-sec${size === 'half' ? ' half' : ''}`}>
       {(title || actions) && (
         <div className="st-sec-head">
           {title && <h3>{title}</h3>}
@@ -391,6 +392,9 @@ export function Col({ width = 'm', children }: { width?: Width; children?: React
   return <span className={`st-col w-${width}`}>{children}</span>;
 }
 
+/** Anzahl der übrigen Seiten mit Änderungen; vom Fenster gesetzt, damit alle JSON- und Schattenseiten denselben Hinweis zeigen. */
+export const OtherDirtyPagesContext = createContext(0);
+
 /** Leiste am Seitenende; erscheint nur bei ungespeicherten Änderungen. */
 export function SaveBar({
   dirty,
@@ -405,15 +409,19 @@ export function SaveBar({
   onSave(): void;
   onDiscard(): void;
 }) {
+  const otherDirty = useContext(OtherDirtyPagesContext);
   if (!dirty && !saving) return null;
   return (
     <div className="st-savebar">
-      <span className="st-savebar-note">{t('Ungespeicherte Änderungen')}</span>
+      <span className="st-savebar-note">
+        {t('Ungespeicherte Änderungen')}
+        {otherDirty > 0 && <span className="st-savebar-other"> · {t('Weitere Seiten mit ungespeicherten Änderungen: {n}', { n: otherDirty })}</span>}
+      </span>
       <button type="button" className="btn ghost" disabled={saving} onClick={onDiscard}>
         {t('Verwerfen')}
       </button>
       <button type="button" className="btn primary" disabled={saving || disabled} onClick={onSave}>
-        {saving ? t('Speichert …') : t('Speichern')}
+        {saving ? t('Speichert …') : t('Diese Seite speichern')}
       </button>
     </div>
   );

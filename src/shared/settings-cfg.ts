@@ -52,9 +52,11 @@ export const PRESERVE_KEYS: readonly string[] = ['hw.com', 'nw.linked_remote'];
 /**
  * Payload für POST /json/cfg nach dem Muster lesen-ändern-schreiben: Die Abschnitte der Seite
  * werden als Ganzes geschickt (nur wenn sie sich geändert haben), damit WLED nichts davon
- * zurücksetzt; dazu kommen die Erhaltungs-Schlüssel mit ihrem alten Stand.
+ * zurücksetzt; dazu kommen die Erhaltungs-Schlüssel mit ihrem alten Stand. Liegt in einem
+ * geschickten Abschnitt einer der `foreign` (siehe foreignSections), geht dieser mit dem Gerätestand —
+ * die Änderungen der anderen Seite speichert nur sie selbst.
  */
-export function buildPayload(base: Cfg, draft: Cfg, sections: readonly string[], preserve: readonly string[] = PRESERVE_KEYS): Cfg {
+export function buildPayload(base: Cfg, draft: Cfg, sections: readonly string[], preserve: readonly string[] = PRESERVE_KEYS, foreign: readonly string[] = []): Cfg {
   const out: Cfg = {};
   for (const p of preserve) {
     const v = getPath(base, p);
@@ -65,7 +67,52 @@ export function buildPayload(base: Cfg, draft: Cfg, sections: readonly string[],
     if (d === undefined || same(getPath(base, s), d)) continue;
     setPath(out, s, structuredClone(d));
   }
+  for (const f of foreign) {
+    if (!sections.some((s) => getPath(out, s) !== undefined && f.startsWith(`${s}.`))) continue;
+    const ground = getPath(base, f);
+    if (ground === undefined) unsetPath(out, f);
+    else setPath(out, f, structuredClone(ground));
+  }
   return out;
+}
+
+/** Entfernt einen Pfad aus einem Dokument; was darüber liegt, bleibt. */
+function unsetPath(root: Cfg, path: string): void {
+  const parts = path.split('.');
+  let cur: unknown = root;
+  for (const p of parts.slice(0, -1)) {
+    if (!isObj(cur) || !(p in cur)) return;
+    cur = cur[p];
+  }
+  if (isObj(cur)) delete cur[parts[parts.length - 1]];
+}
+
+export interface SavedConfig {
+  cfg: Cfg;
+  sent: Cfg;
+  sections: readonly string[];
+  missed: readonly string[];
+  verified: boolean;
+}
+
+/** Gerätestand und Entwurf nach einem Speichern zusammenführen, ohne Eingaben während des Requests zu verlieren. */
+export function mergeSavedConfig(cfg: Cfg, draft: Cfg, r: SavedConfig, allSections: readonly string[]): { cfg: Cfg; draft: Cfg } {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  const device = structuredClone(r.cfg);
+  if (!r.verified) {
+    // keine Rückfrage möglich: nur die tatsächlich gesendeten Werte gelten als übernommen
+    for (const s of r.sections) setPath(device, s, structuredClone(getPath(r.sent, s)));
+  }
+  const next = structuredClone(device);
+  for (const s of allSections) {
+    if (r.sections.includes(s)) continue;
+    const own = getPath(draft, s);
+    if (own !== undefined && !same(getPath(cfg, s), own)) setPath(next, s, structuredClone(own));
+  }
+  for (const p of r.missed) setPath(next, p, structuredClone(getPath(draft, p)));
+  // Eingaben, die nach dem Abschicken entstanden sind, bleiben als neue Änderungen erhalten.
+  for (const p of sectionChanges(r.sent, draft, r.sections)) setPath(next, p, structuredClone(getPath(draft, p)));
+  return { cfg: device, draft: next };
 }
 
 /** Gehört der Pfad zu einem der Abschnitte (am Punkt-Rand, damit `if.live` nicht `if.live.dmx.x` meint)? */
@@ -74,8 +121,8 @@ export function inSections(sections: readonly string[], path: string): boolean {
 }
 
 /** Geänderte Blattpfade, die zu den Abschnitten gehören — die Grundlage für die Speichern-Freigabe und den Abgleich danach. */
-export function sectionChanges(base: Cfg, draft: Cfg, sections: readonly string[]): string[] {
-  return changedLeaves(base, draft).filter((p) => inSections(sections, p));
+export function sectionChanges(base: Cfg, draft: Cfg, sections: readonly string[], exclude: readonly string[] = []): string[] {
+  return changedLeaves(base, draft).filter((p) => inSections(sections, p) && !inSections(exclude, p));
 }
 
 /**
@@ -133,20 +180,32 @@ export function pickPaths(root: Cfg, paths: string[]): Cfg {
   return out;
 }
 
+const strictNear = (a: number, b: number): boolean => a === b || Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+
 const near = (a: number, b: number): boolean => {
   if (a === b) return true;
   // ganzzahlige Felder schneiden Nachkommastellen ab (25,5 gesendet, 25 gemeldet)
   if (Math.trunc(a) === Math.trunc(b)) return true;
   // float32 macht aus 2,2 die 2,2000000477 — weiter darf ein übernommener Wert nicht abweichen
   // (bei 1e-4 gälte ein Port 21325 neben 21324 als übernommen)
-  return Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+  return strictNear(a, b);
 };
 
+/** Diese Felder sind echte Fließkommawerte; Usermods kennen wir nicht und müssen streng vergleichen. */
+const isFloatPath = (path: string): boolean => path === 'if.ntp.lt' || path === 'if.ntp.ln' || path.startsWith('um.');
+
 /** Stimmen zwei Werte so weit überein, wie WLED sie nach dem Speichern zurückmeldet? */
-export function accepted(sent: unknown, now: unknown): boolean {
-  if (typeof sent === 'number' && typeof now === 'number') return near(sent, now);
-  if (Array.isArray(sent) && Array.isArray(now)) return sent.length <= now.length && sent.every((v, i) => accepted(v, now[i]));
-  if (isObj(sent) && isObj(now)) return Object.keys(sent).every((k) => !(k in now) || accepted(sent[k], now[k]));
+export function accepted(sent: unknown, now: unknown, path = ''): boolean {
+  // Schalter: manche meldet das Gerät als Zahl (0/1), auch wenn die Oberfläche true/false gesendet hat
+  if (typeof sent === 'boolean' || typeof now === 'boolean') {
+    if (typeof sent === 'boolean' && typeof now === 'boolean') return sent === now;
+    if (typeof sent === 'boolean' && (now === 0 || now === 1)) return sent === (now === 1);
+    if (typeof now === 'boolean' && (sent === 0 || sent === 1)) return now === (sent === 1);
+    return false;
+  }
+  if (typeof sent === 'number' && typeof now === 'number') return !path || isFloatPath(path) ? strictNear(sent, now) : near(sent, now);
+  if (Array.isArray(sent) && Array.isArray(now)) return sent.length === now.length && sent.every((v, i) => accepted(v, now[i], `${path}.${i}`));
+  if (isObj(sent) && isObj(now)) return Object.keys(sent).every((k) => !(k in now) || accepted(sent[k], now[k], path ? `${path}.${k}` : k));
   return same(sent, now);
 }
 
@@ -155,5 +214,5 @@ export function accepted(sent: unknown, now: unknown): boolean {
  * WLED meldet bei /json/cfg immer „success“, begrenzt oder ignoriert aber manche Werte.
  */
 export function readBackMismatches(now: Cfg, draft: Cfg, paths: readonly string[]): string[] {
-  return paths.filter((p) => !accepted(getPath(draft, p), getPath(now, p)));
+  return paths.filter((p) => !accepted(getPath(draft, p), getPath(now, p), p));
 }

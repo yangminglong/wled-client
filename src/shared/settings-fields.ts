@@ -235,7 +235,7 @@ export const JSON_PAGES: Record<JsonPage, JsonPageDef> = {
   },
 
   time: {
-    sections: ['if.ntp', 'ol', 'timers', 'light.nl', 'if.va', 'hw.btn.ins'],
+    sections: ['if.ntp', 'ol', 'timers', 'light.nl', 'if.va.macros', 'hw.btn.ins'],
     require: ['if.ntp.host', 'ol', 'timers'],
     defs: [
       {
@@ -320,6 +320,19 @@ export const JSON_PAGES: Record<JsonPage, JsonPageDef> = {
   // Usermods: keine Tabelle — das Formular entsteht frei aus dem JSON (UsermodPage.tsx)
   um: { sections: ['um'], require: ['um'], defs: [] },
 };
+
+/** Alle Abschnitte aller JSON-Seiten: nach dem Speichern bleibt der Eingabestand der übrigen erhalten. */
+export const ALL_JSON_SECTIONS: readonly string[] = [...new Set(Object.values(JSON_PAGES).flatMap((p) => [...p.sections]))];
+
+/**
+ * Abschnitte anderer JSON-Seiten, die innerhalb eines Abschnitts dieser Seite liegen („if.va“ enthält
+ * „if.va.macros“, „id“ enthält „id.inv“). Sie gehören der anderen Seite: Diese Seite schickt sie mit dem
+ * Gerätestand und zählt sie nicht zu ihren Änderungen.
+ */
+export function foreignSections(page: JsonPage): string[] {
+  const own = JSON_PAGES[page].sections;
+  return ALL_JSON_SECTIONS.filter((s) => !own.includes(s) && own.some((o) => s.startsWith(`${o}.`)));
+}
 
 /** Felddefinition an einem JSON-Pfad (für Fehlermeldungen und Abgleich). */
 export function findField(page: JsonPage, path: string): FieldDef | undefined {

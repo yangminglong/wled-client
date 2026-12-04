@@ -29,6 +29,7 @@ import { Store } from './store';
 import { cleanSettings } from './store-data';
 import { Updater } from './updater';
 import { SettingsWindows, type ShadowRequest } from './settings';
+import { SHADOW_GENERATOR } from '../shared/settings-shadow';
 
 // Ein unerwarteter Fehler im Hauptprozess wird protokolliert, statt Electrons modales Fehlerfenster
 // zu öffnen: Das blockiert den Hauptprozess, und die App lässt sich nicht mehr beenden.
@@ -88,6 +89,8 @@ let flyoutWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
 const pageWindows = new Map<string, BrowserWindow>();
 let quitting = false;
+/** Das Beenden wurde bestätigt, obwohl Einstellungen ungespeicherte Änderungen haben (oder es gab keine). */
+let quitConfirmed = false;
 let lastFlyoutHide = 0;
 let liveRequest: string | null = null;
 let planLive = false;
@@ -145,11 +148,12 @@ function createMainWindow(): BrowserWindow {
   });
   win.on('close', (e) => {
     if (quitting) return;
+    e.preventDefault();
     if (store.getSettings().closeToTray) {
-      e.preventDefault();
       win.hide();
       showTrayHintOnce();
     } else {
+      // Die Rückfrage wegen offener Änderungen kommt vor dem Beenden: Bricht der Nutzer sie ab, bleibt das Fenster.
       quitApp();
     }
   });
@@ -477,13 +481,20 @@ function isShadowRequest(v: unknown): v is ShadowRequest {
     }
   }
   if (v.ops !== undefined) {
-    if (!Array.isArray(v.ops) || v.ops.length > 30) return false;
+    // Die Historie wächst mit jedem Klick (an-, abhängen, umschalten), bis gespeichert oder verworfen wird.
+    if (!Array.isArray(v.ops) || v.ops.length > 400) return false;
     for (const op of v.ops) {
       if (!isPatch(op) || typeof op.op !== 'string' || !SHADOW_OPS.has(op.op)) return false;
       if (op.op === 'rows' && (typeof op.list !== 'string' || !SHADOW_LISTS.has(op.list) || (op.delta !== 1 && op.delta !== -1))) return false;
       if (op.op === 'remote-add' && !(typeof op.mac === 'string' && /^[0-9A-Fa-f]{12}$/.test(op.mac))) return false;
       if (op.op === 'remote-remove' && !(typeof op.name === 'string' && /^RM[0-9]$/.test(op.name))) return false;
       if ((op.op === 'advanced' || op.op === 'custom-starts') && typeof op.on !== 'boolean') return false;
+      // 2D: Panelzahl und Generatorfelder, die ein Struktureingriff mitbringt
+      if (op.count !== undefined && (op.op !== 'rows' || op.list !== 'panel' || !Number.isInteger(op.count) || (op.count as number) < 1 || (op.count as number) > 64)) return false;
+      if (op.inputs !== undefined) {
+        if (op.op !== 'generate' && !(op.op === 'rows' && op.list === 'panel')) return false;
+        if (!isPatch(op.inputs) || Object.entries(op.inputs).some(([name, value]) => !SHADOW_GENERATOR.includes(name) || typeof value !== 'string' || value.length > 8)) return false;
+      }
     }
   }
   return true;
@@ -499,7 +510,15 @@ function registerIpc(): void {
     update: updater.state,
   }));
   ipcMain.on('update-check', () => updater.check());
-  ipcMain.on('update-install', () => updater.install());
+  ipcMain.on('update-install', () => {
+    if (updater.state.status !== 'ready') return;
+    // Erst die Rückfrage, dann der Installationsstart: Der Installateur wartet darauf, dass die App sich schließt.
+    void mayQuit().then((ok) => {
+      if (!ok) return;
+      quitConfirmed = true;
+      updater.install();
+    });
+  });
   ipcMain.handle('static', (_e, id: unknown) => (isId(id) ? (manager.get(id)?.staticData ?? null) : null));
   ipcMain.handle('palettes', (_e, id: unknown) => (isId(id) ? (manager.get(id)?.loadPalettes() ?? null) : null));
   ipcMain.on('send', (_e, id: unknown, patch: unknown, key: unknown) => {
@@ -585,9 +604,9 @@ function registerIpc(): void {
       ? settingsWin?.unlock(id, pin)
       : { ok: false, error: t('PIN muss aus 4 Ziffern bestehen') },
   );
-  ipcMain.handle('settings-pin', (_e, id: unknown, pin: unknown, otaPass: unknown) =>
-    isId(id) && (pin === null || (typeof pin === 'string' && /^\d{4}$/.test(pin))) && (otaPass === undefined || (typeof otaPass === 'string' && otaPass.length <= 32))
-      ? settingsWin?.setPin(id, pin, otaPass || undefined)
+  ipcMain.handle('settings-pin', (_e, id: unknown, pin: unknown) =>
+    isId(id) && (pin === null || (typeof pin === 'string' && /^\d{4}$/.test(pin)))
+      ? settingsWin?.setPin(id, pin)
       : { ok: false, error: t('PIN muss aus 4 Ziffern bestehen') },
   );
   ipcMain.handle('settings-scan', (_e, id: unknown) => (isId(id) ? settingsWin?.scan(id) : { ok: false, error: t('Gerät nicht gefunden') }));
@@ -644,9 +663,21 @@ async function firstRunDiscovery(): Promise<void> {
 
 // ------------------------------------------------------------------ Start
 
+/**
+ * Beendet die App. Offene Änderungen in Einstellungsfenstern werden zuerst erfragt — und zwar vor jedem
+ * Aufräumen: Bricht der Nutzer ab, läuft die App unverändert weiter.
+ */
 function quitApp(): void {
-  quitting = true;
-  app.quit();
+  void mayQuit().then((ok) => {
+    if (!ok) return;
+    quitConfirmed = true;
+    app.quit();
+  });
+}
+
+/** true, wenn beendet werden darf — nötigenfalls nach der Rückfrage wegen offener Änderungen. */
+function mayQuit(): Promise<boolean> {
+  return settingsWin?.confirmQuit() ?? Promise.resolve(true);
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -658,7 +689,13 @@ if (!app.requestSingleInstanceLock()) {
     if (link) links?.handle(link);
     else showMain();
   });
-  app.on('before-quit', () => {
+  app.on('before-quit', (e) => {
+    if (!quitConfirmed) {
+      // Ein Auslöser außerhalb von quitApp(): erst fragen. (Beim Herunterfahren von Windows kommt dieses Ereignis nicht.)
+      e.preventDefault();
+      quitApp();
+      return;
+    }
     quitting = true;
     store?.flush();
     manager?.stopAll();
@@ -725,6 +762,7 @@ if (!app.requestSingleInstanceLock()) {
       openWebPage: (id, page) => openDevicePage(id, page),
       refresh: (id) => void manager.get(id)?.loadStatic(),
       secure: secureWebContents,
+      isQuitting: () => quitting,
     });
     manager.init();
     createTray();

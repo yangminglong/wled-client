@@ -59,19 +59,94 @@ export interface ShadowSnapshot {
   ledTypes?: Array<{ i: number; t: string; c: number; n: string }>;
 }
 
+/** Feldwerte, die ein Struktureingriff vor seiner Ausführung aus dem Formular liest (der 2D-Generator). */
+export type ShadowInputs = Record<string, string>;
+
+/** Felder des 2D-Generators: sie bestimmen, was „Füllen“ und „Panel hinzufügen“ anlegen. */
+export const SHADOW_GENERATOR: readonly string[] = ['MPC', 'PW', 'PH', 'MPH', 'MPV', 'PB', 'PR', 'PV', 'PS'];
+
 /** Struktur-Änderungen an der Schattenseite, die keinem Feld entsprechen. */
 export type ShadowOp =
-  | { op: 'rows'; list: ShadowList; delta: number }
+  | {
+      op: 'rows';
+      list: ShadowList;
+      delta: number;
+      /** 2D: Panelzahl nach dem Eingriff. Steht sie fest, hängt das Ergebnis nicht davon ab, was die Seite gerade zeigt. */
+      count?: number;
+      /** 2D: Werte, die die Seite zum Anlegen des Panels liest. */
+      inputs?: ShadowInputs;
+    }
   | { op: 'remote-add'; mac: string }
   | { op: 'remote-remove'; name: string }
   /** LED: Kontrollkästchen „Erweiterte Einstellungen anzeigen“. */
   | { op: 'advanced'; on: boolean }
   /** LED: eigene Startindizes je Bus (schaltet nur die LS…-Felder frei). */
   | { op: 'custom-starts'; on: boolean }
-  /** 2D: Panel-Layout aus dem Generator füllen. */
-  | { op: 'generate' };
+  /** 2D: Panel-Layout aus dem Generator füllen; `inputs` sind die Generatorfelder, die die Seite dabei liest. */
+  | { op: 'generate'; inputs?: ShadowInputs };
+
+/** Eine Strukturänderung, die Zeilen, Fernbedienungen oder Panels an- oder abhängt (und deshalb beim Speichern mitzuschicken ist). */
+export const isStructuralOp = (op: ShadowOp): boolean => op.op === 'rows' || op.op === 'remote-add' || op.op === 'remote-remove' || op.op === 'generate';
+
+/**
+ * Die Strukturänderungen, die eine Seite mit den bereits ausgeführten `done` noch braucht, damit sie
+ * der Historie `ops` entspricht: Ist `done` ein Anfang von `ops`, bleibt der Rest. Jeder andere Fall
+ * (andere Reihenfolge, oder die Seite hat mehr, als der Aufrufer will — Abhängen lässt sich nicht
+ * zurücknehmen) passt nicht: dann `null`, die Seite muss neu geladen und alles ausgeführt werden.
+ */
+export function pendingOps(done: readonly ShadowOp[], ops: readonly ShadowOp[]): ShadowOp[] | null {
+  if (done.length > ops.length) return null;
+  for (let i = 0; i < done.length; i++) if (JSON.stringify(done[i]) !== JSON.stringify(ops[i])) return null;
+  return ops.slice(done.length);
+}
+
+/**
+ * Hält an einem Struktureingriff fest, was die Geräteseite beim Ausführen aus ihrem Formular liest: Der
+ * 2D-Generator nimmt Panelzahl, Panelmaße und Anordnung von dort, und die Panelzahl wächst relativ. So stellt
+ * die Seite denselben Stand auch nach einem Neuladen her, ohne auf die Reihenfolge der Feldänderungen angewiesen zu sein.
+ */
+export function recordOp(page: ShadowPage, op: ShadowOp, value: (name: string) => string): ShadowOp {
+  if (page !== '2D') return op;
+  const inputs = Object.fromEntries(SHADOW_GENERATOR.map((name) => [name, value(name)]));
+  if (op.op === 'generate') return { ...op, inputs };
+  if (op.op === 'rows' && op.list === 'panel') return { ...op, count: Math.max(1, (Number(value('MPC')) || 1) + op.delta), inputs };
+  return op;
+}
 
 export type ShadowChanges = Record<string, string | boolean>;
+export type ShadowDiff = Record<string, string>;
+
+/** Was die Oberfläche anders will als das Gerät: nur diese Felder werden der Seite gesetzt. */
+export function shadowDiff(base: ShadowSnapshot | null, view: ShadowSnapshot | null, values: Record<string, string>): ShadowDiff {
+  const out: ShadowDiff = {};
+  if (!base || !view) return out;
+  for (const name of view.order) {
+    const ground = base.fields[name];
+    const field = view.fields[name];
+    if (!field || Array.isArray(field.v)) continue;
+    // Neue Zeilen fehlen im Grundsnapshot. Ihr aktueller Seitenwert ist die Vergleichsbasis,
+    // sonst würden Eingaben in frisch hinzugefügten Zeilen beim Speichern ausgelassen.
+    const groundValue = ground && !Array.isArray(ground.v) ? ground.v : field.v;
+    const want = name in values ? values[name] : groundValue;
+    if (want !== groundValue) out[name] = want;
+  }
+  return out;
+}
+
+/**
+ * Änderungen für die Vorschau: Vergleich mit dem aktuellen Seitenstand, nicht mit dem Grundsnapshot.
+ * Nur so wird auch ein Rückgängigmachen zum Ursprungswert an die Geräteseite gesendet und stellt
+ * deren abgeleitete Felder (z. B. ABL → MA/PPL) wieder her.
+ */
+export function shadowEditDiff(view: ShadowSnapshot | null, values: Record<string, string>, includeMissing = false): ShadowDiff {
+  const out = shadowDiff(view, view, values);
+  // Beim strukturellen Neuladen enthält view noch keine neuen Zeilen. Die Seite wendet ops zuerst
+  // an; deshalb müssen auch diese vom Nutzer bereits ausgefüllten Felder mitgesendet werden.
+  if (includeMissing && view) {
+    for (const [name, value] of Object.entries(values)) if (!view.fields[name]) out[name] = value;
+  }
+  return out;
+}
 
 /** Warum die Schattenseite nicht zur Verfügung stand. */
 export type ShadowLoadError = 'load' | 'locked' | 'timeout';

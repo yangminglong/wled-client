@@ -7,6 +7,7 @@ import { SettingsWindow } from './components/settings/SettingsWindow';
 import './styles.css';
 
 const id = new URLSearchParams(location.search).get('id') ?? '';
+document.documentElement.classList.add('settings-root');
 
 async function boot(): Promise<void> {
   const settings = await window.wled.getSettings();

@@ -55,25 +55,23 @@ export function SecPage({ ctx }: { ctx: JsonCtx }) {
 /** PIN setzen, ändern oder entfernen — über den Formularweg der Geräteseite (main/settings.ts). */
 function PinSection({ ctx, size }: { ctx: JsonCtx; size?: SectionSize }) {
   const [pin, setPin] = useState('');
-  const [pass, setPass] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const otaLocked = getPath(ctx.draft, 'ota.lock') === true;
   const pinSet = ctx.pinSet !== false;
   const valid = /^\d{4}$/.test(pin) && pin !== '0000';
 
+  // Die OTA-Passphrase braucht es dafür nicht, auch bei gesperrtem OTA — das Gerät setzt den PIN vor seiner Prüfung.
   async function apply(next: string | null): Promise<void> {
     setBusy(true);
     setError(null);
     setNote(null);
-    const r = await wled.settingsSetPin(ctx.id, next, otaLocked ? pass || undefined : undefined);
+    const r = await wled.settingsSetPin(ctx.id, next);
     setBusy(false);
     if (r.ok) {
       setNote(next ? t('PIN geändert') : t('PIN entfernt'));
       setPin('');
-      setPass('');
       setConfirmRemove(false);
       ctx.onPinChanged?.(!!next);
       return;
@@ -82,8 +80,7 @@ function PinSection({ ctx, size }: { ctx: JsonCtx; size?: SectionSize }) {
       ctx.onLocked();
       return;
     }
-    if (r.password) setError(t('OTA-Passphrase falsch.'));
-    else if (r.denied) setError(t('Das Gerät hat das Speichern abgelehnt: Einstellungen lassen sich nur aus seinem lokalen Netz speichern — wie im Web-Interface.'));
+    if (r.denied) setError(t('Das Gerät hat das Speichern abgelehnt: Einstellungen lassen sich nur aus seinem lokalen Netz speichern — wie im Web-Interface.'));
     else setError(r.error ?? t('PIN ändern fehlgeschlagen'));
   }
 
@@ -135,13 +132,6 @@ function PinSection({ ctx, size }: { ctx: JsonCtx; size?: SectionSize }) {
             </button>
           ))}
       </Row>
-      {otaLocked && (
-        <Row>
-          <Field label={t('OTA-Passphrase')} hint={t('OTA ist gesperrt: Das Gerät verlangt die gespeicherte Passphrase für jede Änderung auf dieser Seite.')} inline>
-            <TextInput value={pass} onChange={setPass} type="password" maxLength={32} width="l" disabled={busy} onKeyDown={enter} />
-          </Field>
-        </Row>
-      )}
       {error && <Notice kind="error">{error}</Notice>}
       {note && <Notice kind="ok">{note}</Notice>}
     </Section>

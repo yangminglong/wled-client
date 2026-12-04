@@ -50,7 +50,7 @@ function WifiForm({ id, api, placed }: { id: string; api: ShadowPageApi; placed:
             <span key={n} className="st-octet">
               {k > 0 && '.'}
               <NumberInput
-                value={Number(api.value(n))}
+                value={api.value(n) === '' ? undefined : Number(api.value(n))}
                 min={0}
                 max={255}
                 required
@@ -164,7 +164,7 @@ function WifiForm({ id, api, placed }: { id: string; api: ShadowPageApi; placed:
             {['D0', 'D1', 'D2', 'D3'].map((n, k) => (
               <span key={n} className="st-octet">
                 {k > 0 && '.'}
-                <NumberInput value={Number(api.value(n))} min={0} max={255} required width="s" disabled={api.busy} onChange={(v) => api.set(n, v === undefined ? '' : String(v))} />
+                <NumberInput value={api.value(n) === '' ? undefined : Number(api.value(n))} min={0} max={255} required width="s" disabled={api.busy} onChange={(v) => api.set(n, v === undefined ? '' : String(v))} />
               </span>
             ))}
           </span>

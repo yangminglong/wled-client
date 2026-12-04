@@ -17,6 +17,7 @@ import { BrowserWindow, type WebContents } from 'electron';
 import { pageScriptSource } from './shadow-page';
 import {
   classifyMessage,
+  pendingOps,
   SHADOW_PATHS,
   type ShadowChanges,
   type ShadowLoadError,
@@ -27,6 +28,8 @@ import {
 } from '../shared/settings-shadow';
 
 const READY_TIMEOUT_MS = 8000;
+/** Ein nicht reagierendes Gerät darf den gemeinsamen Shadow-Queue nicht blockieren. */
+const LOAD_TIMEOUT_MS = 12000;
 const POLL_MS = 60;
 /** Wie lange die Seite nach dem Aufruf von „Save“ Zeit hat, die Navigation zu beginnen. */
 const SUBMIT_START_MS = 1500;
@@ -65,8 +68,16 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 export class ShadowEngine {
   private win: BrowserWindow | null = null;
+  /** Host, dessen Navigationen das wiederverwendete Fenster aktuell akzeptieren darf. */
+  private activeHost = '';
   /** Was das Fenster gerade zeigt; null, wenn die Seite erst geladen werden muss. */
   private current: { host: string; page: ShadowPage } | null = null;
+  /**
+   * Strukturänderungen, die die geladene Seite bereits erhalten hat — in der Reihenfolge, in der sie
+   * der Aufrufer geschickt hat. Sie werden nur einmal ausgeführt: Bei jedem weiteren Antrag rechnet die
+   * Engine aus, was die Seite noch braucht (pendingOps), statt die ganze Historie zu wiederholen.
+   */
+  private applied: ShadowOp[] = [];
   private domReadyAt = 0;
   private didNavigateAt = 0;
   private tail: Promise<unknown> = Promise.resolve();
@@ -88,34 +99,27 @@ export class ShadowEngine {
   /** Struktur ändern (Zeile an-/abhängen, erweiterte Felder einblenden) und/oder Werte setzen — ohne zu speichern. Liefert den neuen Stand. */
   edit(host: string, page: ShadowPage, changes: ShadowChanges, ops: ShadowOp[]): Promise<ShadowEdit> {
     return this.serialized(async () => {
-      const wc = await this.ensure(host, page);
-      if (!wc) return this.failure();
-      const errors = (await this.run(wc, `window.__wledShadow.apply(${JSON.stringify(page)}, ${JSON.stringify(changes)}, ${JSON.stringify(ops)})`)) as Array<{
-        name?: string;
-        op?: string;
-        message: string;
-      }>;
-      const snapshot = await this.run(wc, `window.__wledShadow.snapshot(${JSON.stringify(page)})`);
-      return { ok: true, snapshot: snapshot as ShadowSnapshot, errors: errors ?? [] };
+      const staged = await this.stage(host, page, changes, ops);
+      if (!staged) return this.failure();
+      const snapshot = await this.run(staged.wc, `window.__wledShadow.snapshot(${JSON.stringify(page)})`);
+      return { ok: true, snapshot: snapshot as ShadowSnapshot, errors: staged.errors };
     });
   }
 
   /** Werte setzen und das Formular der Seite abschicken. */
   submit(host: string, page: ShadowPage, changes: ShadowChanges, ops: ShadowOp[]): Promise<ShadowSubmit> {
     return this.serialized(async () => {
-      const wc = await this.ensure(host, page);
-      if (!wc) return { ok: false, error: this.lastError, detail: this.lastDetail };
-      const errors = (await this.run(wc, `window.__wledShadow.apply(${JSON.stringify(page)}, ${JSON.stringify(changes)}, ${JSON.stringify(ops)})`)) as Array<{
-        name?: string;
-        message: string;
-      }>;
-      const missing = errors?.filter((e) => e.name) ?? [];
+      const staged = await this.stage(host, page, changes, ops);
+      if (!staged) return { ok: false, error: this.lastError, detail: this.lastDetail };
+      const wc = staged.wc;
+      const missing = staged.errors.filter((e) => e.name);
       if (missing.length) return { ok: false, result: { ok: false, failure: 'unknown', alerts: [], invalid: missing.map((e) => ({ name: e.name!, msg: e.message })) } };
 
       const nav = this.watch(wc);
       const state = (await this.run(wc, `window.__wledShadow.submit(${JSON.stringify(page)})`)) as { state: string; invalid?: Array<{ name: string; msg: string }> };
       if (state.state === 'noform') {
         this.current = null;
+        this.applied = [];
         return { ok: false, error: 'load', detail: 'noform' };
       }
       if (state.state === 'invalid') return { ok: false, result: { ok: false, failure: 'invalid', alerts: await this.alerts(wc), invalid: state.invalid } };
@@ -128,6 +132,7 @@ export class ShadowEngine {
         return { ok: false, result: { ok: false, failure: alerts.length ? 'alerts' : invalid.length ? 'invalid' : 'unknown', alerts, invalid } };
       }
       this.current = null;
+      this.applied = [];
       const done = await nav.done;
       if ('failed' in done) return { ok: false, error: 'load', detail: 'navigation' };
       const until = Date.now() + MESSAGE_TIMEOUT_MS;
@@ -147,6 +152,8 @@ export class ShadowEngine {
 
   destroy(): void {
     this.current = null;
+    this.applied = [];
+    this.activeHost = '';
     if (this.win && !this.win.isDestroyed()) this.win.destroy();
     this.win = null;
   }
@@ -173,6 +180,36 @@ export class ShadowEngine {
     return wc.executeJavaScript(code, false);
   }
 
+  /**
+   * Bringt die Seite in den Stand, den der Aufrufer meint: Strukturänderungen, die sie schon hat, werden
+   * nicht wiederholt — sonst hinge eine hinzugefügte Zeile nach dem Speichern doppelt, und eine entfernte
+   * wäre zweimal weg. Ist die angeforderte Historie keine Fortsetzung dessen, was die Seite hat (andere
+   * Seite im Fenster, oder der Aufrufer hat verworfen und neu begonnen), lädt die Engine sie neu und führt
+   * alles aus.
+   */
+  private async stage(host: string, page: ShadowPage, changes: ShadowChanges, ops: ShadowOp[]): Promise<{ wc: WebContents; errors: Array<{ name?: string; op?: string; message: string }> } | null> {
+    let wc = await this.ensure(host, page);
+    let rest: ShadowOp[] | null = wc ? pendingOps(this.applied, ops) : null;
+    if (!wc || rest === null) {
+      wc = await this.load(host, page);
+      if (!wc) return null;
+      rest = ops;
+    }
+    const errors = (await this.run(wc, `window.__wledShadow.apply(${JSON.stringify(page)}, ${JSON.stringify(changes)}, ${JSON.stringify(rest)})`)) as Array<{
+      name?: string;
+      op?: string;
+      message: string;
+    }>;
+    if (errors?.some((e) => e.op)) {
+      // Ein Struktureingriff ist gescheitert: Der Stand der Seite ist nicht mehr bekannt — das nächste Mal neu laden.
+      this.current = null;
+      this.applied = [];
+    } else {
+      this.applied = [...this.applied, ...rest];
+    }
+    return { wc, errors: errors ?? [] };
+  }
+
   /** Seite bereits im Fenster und einsatzbereit? Sonst neu laden. */
   private async ensure(host: string, page: ShadowPage): Promise<WebContents | null> {
     if (this.current?.host === host && this.current.page === page && this.win && !this.win.isDestroyed()) {
@@ -184,6 +221,7 @@ export class ShadowEngine {
   }
 
   private window(host: string): BrowserWindow {
+    this.activeHost = host;
     if (this.win && !this.win.isDestroyed()) return this.win;
     const win = new BrowserWindow({
       show: false,
@@ -204,7 +242,7 @@ export class ShadowEngine {
     });
     const wc = win.webContents;
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    const sameDevice = (url: string): boolean => url === 'about:blank' || this.deps.allowed(host, url);
+    const sameDevice = (url: string): boolean => url === 'about:blank' || this.deps.allowed(this.activeHost, url);
     wc.on('will-frame-navigate', (e) => {
       if (!e.isMainFrame || sameDevice(e.url)) return;
       e.preventDefault();
@@ -222,12 +260,14 @@ export class ShadowEngine {
     });
     wc.on('render-process-gone', () => {
       this.current = null;
+      this.applied = [];
       if (this.win === win) this.win = null;
       if (!win.isDestroyed()) win.destroy();
     });
     win.on('closed', () => {
       if (this.win === win) this.win = null;
       this.current = null;
+      this.applied = [];
     });
     this.win = win;
     return win;
@@ -239,14 +279,20 @@ export class ShadowEngine {
     const win = this.window(host);
     const wc = win.webContents;
     this.current = null;
+    this.applied = [];
     try {
       const loaded = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('load timeout'));
+        }, LOAD_TIMEOUT_MS);
         const onFail = (_e: unknown, code: number, description: string, _url: string, isMainFrame: boolean): void => {
           if (!isMainFrame || code === -3) return;
           cleanup();
           reject(new Error(description || `load ${code}`));
         };
         const cleanup = (): void => {
+          clearTimeout(timer);
           wc.removeListener('did-fail-load', onFail);
           wc.removeListener('dom-ready', onReady);
         };
@@ -269,6 +315,7 @@ export class ShadowEngine {
       }
       if (state === 'ready') {
         this.current = { host, page };
+        this.applied = []; // frisch vom Gerät: keine Strukturänderung ausgeführt
         return wc;
       }
       if (state === 'locked') this.lastError = 'locked';

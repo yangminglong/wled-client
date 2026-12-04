@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useReducer, useRef, type ReactNode } from 'react';
 import { t } from '../../../shared/i18n';
 import { shadowText } from '../../../shared/settings-labels';
-import { needsResync, parseAlert, parseShadowName, listShadowOf, type ShadowField, type ShadowOp, type ShadowPage, type ShadowSnapshot } from '../../../shared/settings-shadow';
+import { isStructuralOp, needsResync, parseAlert, parseShadowName, listShadowOf, recordOp, shadowDiff, shadowEditDiff, type ShadowDiff, type ShadowField, type ShadowOp, type ShadowPage, type ShadowSnapshot } from '../../../shared/settings-shadow';
 import { wled } from '../../lib/store';
 import { CheckField, Field, NumberInput, Row, SelectInput, TextInput } from './atoms';
 
@@ -61,22 +61,6 @@ function reducer(s: ShadowState, a: Action): ShadowState {
   }
 }
 
-type Diff = Record<string, string>;
-
-/** Was die Oberfläche anders will als das Gerät: nur diese Felder werden der Seite gesetzt. */
-export function shadowDiff(base: ShadowSnapshot | null, view: ShadowSnapshot | null, values: Record<string, string>): Diff {
-  const out: Diff = {};
-  if (!base || !view) return out;
-  for (const name of view.order) {
-    const ground = base.fields[name];
-    const field = view.fields[name];
-    if (!ground || !field || Array.isArray(ground.v)) continue;
-    const want = name in values ? values[name] : (ground.v as string);
-    if (want !== ground.v) out[name] = want;
-  }
-  return out;
-}
-
 /** Grund der HTML5-Ablehnung in der Sprache des Clients (die Meldung des Browsers folgt der Systemsprache). */
 export function invalidReason(kind: string | undefined, field: ShadowField | undefined, raw: string): string {
   switch (kind) {
@@ -114,14 +98,15 @@ export interface ShadowPageApi extends ShadowState {
   revert(): Promise<void>;
   /** Angezeigter Wert: eigene Eingabe, sonst der Stand der Seite. */
   value(name: string): string;
-  diff: Diff;
+  diff: ShadowDiff;
   dirty: boolean;
 }
 
 /** Vorschau (Speicherbelegung, Sichtbarkeit …) nach einer Eingabe: die Seite rechnet selbst. */
 const PREVIEW_MS = 140;
 
-export function useShadowPage(id: string, page: ShadowPage, active: boolean, onLocked: () => void, reloadKey: number): ShadowPageApi {
+/** `onSaved`: Die Seite hat auf dem Gerät gespeichert — die übrigen Seiten vergleichen danach gegen einen neuen Gerätestand. */
+export function useShadowPage(id: string, page: ShadowPage, active: boolean, onLocked: () => void, reloadKey: number, onSaved?: () => void): ShadowPageApi {
   const [s, dispatch] = useReducer(reducer, {
     status: 'idle',
     base: null,
@@ -133,18 +118,65 @@ export function useShadowPage(id: string, page: ShadowPage, active: boolean, onL
   });
   // Spiegel der Eingaben und des Zustands, damit auch unmittelbar folgende Aufrufe den aktuellen Stand sehen
   const values = useRef<Record<string, string>>({});
+  /** Strukturänderungen seit dem Laden, in Reihenfolge. Sie bleiben auch dann erhalten, wenn das gemeinsame Shadow-Fenster zwischenzeitlich eine andere Seite zeigt. */
+  const ops = useRef<ShadowOp[]>([]);
   const current = useRef(s);
   current.current = s;
   const locked = useRef(onLocked);
   locked.current = onLocked;
+  const afterSave = useRef(onSaved);
+  afterSave.current = onSaved;
 
   const reloadKeyRef = useRef(reloadKey);
   reloadKeyRef.current = reloadKey;
   /** reloadKey zum Zeitpunkt des letzten geladenen Stands: danach ausgelöste Neuladungen stehen noch aus. */
   const loadedAt = useRef(0);
 
-  /** Lädt den Stand neu. Eingaben, die während des Ladens fallen, bleiben als Änderungen gegenüber dem neuen Stand bestehen. */
+  const value = useCallback(
+    (name: string): string => {
+      if (name in values.current) return values.current[name];
+      const v = current.current.view?.fields[name]?.v;
+      return Array.isArray(v) ? '' : ((v as string | undefined) ?? '');
+    },
+    [],
+  );
+
+  /**
+   * Anforderungen an die Engine laufen nacheinander, und jede sieht den Stand ihres Beginns — nicht den
+   * ihres Aufrufs. Sonst trüge etwa eine Vorschau noch die Historie von vor einem Klick auf „Ausgang hinzufügen“.
+   */
+  const tail = useRef<Promise<unknown>>(Promise.resolve());
+  const serial = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
+    const run = tail.current.then(fn, fn);
+    tail.current = run.catch(() => {});
+    return run;
+  }, []);
+
+  /**
+   * Sendet Strukturänderungen und Eingaben an die Geräteseite und übernimmt ihren Stand. Die Engine merkt
+   * sich, welche Strukturänderungen ihre Seite schon hat, und führt nur den Rest aus — dieselbe Historie
+   * noch einmal zu schicken, ändert nichts. Deshalb gehört in jede Anforderung die ganze Historie.
+   */
+  const apply = useCallback(
+    async (opsNow: () => ShadowOp[], diffNow: () => ShadowDiff): Promise<boolean> => {
+      const applyOps = opsNow();
+      const r = await wled.settingsShadow(id, { action: 'edit', page, changes: diffNow(), ops: applyOps });
+      if (!r.ok || !r.snapshot) {
+        if (r.error === 'locked') locked.current();
+        else dispatch({ type: 'error', error: r.error ?? 'load', detail: r.detail });
+        return false;
+      }
+      values.current = prune(values.current, r.snapshot);
+      dispatch({ type: 'view', snap: r.snapshot });
+      if (applyOps.some(isStructuralOp)) dispatch({ type: 'structural' });
+      return true;
+    },
+    [id, page],
+  );
+
+  /** Liest den Stand neu. Eingaben, die während des Ladens fallen, bleiben als Änderungen gegenüber dem neuen Stand bestehen. */
   const fresh = useCallback(async (): Promise<void> => {
+    const requestKey = reloadKeyRef.current;
     dispatch({ type: 'start' });
     const r = await wled.settingsShadow(id, { action: 'snapshot', page });
     if (!r.ok || !r.snapshot) {
@@ -152,43 +184,38 @@ export function useShadowPage(id: string, page: ShadowPage, active: boolean, onL
       if (r.error === 'locked') locked.current();
       return;
     }
-    // erst nach der Antwort lesen: was jemand während des Ladens tippt, ist eine neue Änderung (nicht verworfen)
-    values.current = prune(values.current, r.snapshot);
-    loadedAt.current = reloadKeyRef.current;
-    dispatch({ type: 'fresh', snap: r.snapshot });
-  }, [id, page]);
+    // Solange keine Strukturänderung aussteht, gibt der neue Stand jedem Eingabefeld seinen Platz. Sonst
+    // fehlen die Felder neuer Zeilen, bis die Seite sie wieder angelegt hat.
+    if (ops.current.length === 0) values.current = prune(values.current, r.snapshot);
+    loadedAt.current = requestKey;
+    const snap = r.snapshot;
+    dispatch({ type: 'fresh', snap });
+    // Strukturänderungen standen noch aus (etwa nach einem Ladefehler): Die frische Seite kennt sie nicht.
+    if (ops.current.length > 0) await apply(() => ops.current, () => shadowEditDiff(snap, values.current, true));
+  }, [id, page, apply]);
 
   // Aktiv werden, Fokus zurück oder entsperrt (reloadKey): ohne eigene Änderungen den Stand neu lesen.
   // Eine wartende Seite holt das nach, sobald sie aktiv wird.
   useEffect(() => {
     const st = current.current;
     if (!active || st.status === 'loading') return;
-    const clean = st.status !== 'ready' || (!st.structural && Object.keys(shadowDiff(st.base, st.view, values.current)).length === 0);
+    const clean = st.status !== 'ready' || (!st.structural && ops.current.length === 0 && Object.keys(shadowDiff(st.base, st.view, values.current)).length === 0);
     if (!clean || (st.status === 'ready' && loadedAt.current === reloadKey)) return;
-    void fresh();
-  }, [reloadKey, active, fresh]);
+    void serial(fresh);
+  }, [reloadKey, active, serial, fresh, s.status]);
 
   const preview = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(preview.current), []);
 
-  const apply = useCallback(
-    async (ops: ShadowOp[]): Promise<void> => {
-      const st = current.current;
-      const r = await wled.settingsShadow(id, { action: 'edit', page, changes: shadowDiff(st.base, st.view, values.current), ops });
-      if (!r.ok || !r.snapshot) return;
-      values.current = prune(values.current, r.snapshot);
-      dispatch({ type: 'view', snap: r.snapshot });
-      if (ops.some((o) => o.op === 'rows' || o.op === 'remote-add' || o.op === 'remote-remove' || o.op === 'generate')) dispatch({ type: 'structural' });
-    },
-    [id, page],
-  );
-
   const op = useCallback(
-    async (ops: ShadowOp[]): Promise<void> => {
-      window.clearTimeout(preview.current);
-      await apply(ops);
-    },
-    [apply],
+    (newOps: ShadowOp[]): Promise<void> =>
+      serial(async () => {
+        window.clearTimeout(preview.current);
+        const cumulative = [...ops.current, ...newOps.map((o) => recordOp(page, o, value))];
+        // Zeigt das gemeinsame Shadow-Fenster inzwischen eine andere Seite, lädt die Engine diese Seite neu und spielt die ganze Historie ab.
+        if (await apply(() => cumulative, () => shadowEditDiff(current.current.view, values.current, true))) ops.current = cumulative;
+      }),
+    [serial, apply, page, value],
   );
 
   const set = useCallback(
@@ -197,53 +224,66 @@ export function useShadowPage(id: string, page: ShadowPage, active: boolean, onL
       dispatch({ type: 'set', name, value });
       window.clearTimeout(preview.current);
       preview.current = window.setTimeout(() => {
-        void apply([]);
+        // Gegen den Seitenstand vergleichen: Auch die Rücknahme zu einem früheren Wert muss die Seite erreichen.
+        void serial(() => apply(() => ops.current, () => shadowEditDiff(current.current.view, values.current, true)));
       }, PREVIEW_MS);
     },
-    [apply],
+    [serial, apply],
   );
 
-  const save = useCallback(async (): Promise<ShadowSaveOutcome | null> => {
-    if (current.current.busy) return null;
+  const saving = useRef(false);
+  const save = useCallback((): Promise<ShadowSaveOutcome | null> => {
+    if (saving.current) return Promise.resolve(null);
+    saving.current = true;
     window.clearTimeout(preview.current);
-    dispatch({ type: 'busy', on: true });
-    dispatch({ type: 'invalid', map: {} });
-    const st = current.current;
-    const r = await wled.settingsShadow(id, { action: 'submit', page, changes: shadowDiff(st.base, st.view, values.current) });
-    dispatch({ type: 'busy', on: false });
-    if (r.ok) {
-      values.current = {}; // gespeichert: der neu gelesene Stand ist die Wahrheit
-      await fresh();
-      return { ok: true, effect: r.result?.effect, alerts: r.result?.alerts ?? [] };
-    }
-    if (r.error) {
-      if (r.error === 'locked') locked.current();
-      else dispatch({ type: 'error', error: r.error, detail: r.detail });
-      return null;
-    }
-    const result = r.result!;
-    if (result.failure === 'locked') locked.current();
-    // Die Seite kann Felder zurückgesetzt haben (etwa einen belegten Pin freiräumen): Stand übernehmen
-    if (needsResync(result)) await apply([]);
-    if (result.failure === 'invalid' && result.invalid) {
-      const map: Record<string, string> = {};
-      for (const i of result.invalid) map[i.name] = invalidReason(i.kind, current.current.view?.fields[i.name], i.msg);
-      dispatch({ type: 'invalid', map });
-    }
-    return { ok: false, failure: result.failure, alerts: result.alerts };
-  }, [id, page, fresh, apply]);
+    return serial(async () => {
+      try {
+        dispatch({ type: 'busy', on: true });
+        dispatch({ type: 'invalid', map: {} });
+        const st = current.current;
+        // Gegen den Grundstand: was das Gerät am Ende bekommen soll. Dazu gegen den Seitenstand: Steht dort noch
+        // eine ältere Eingabe, die inzwischen zurückgenommen wurde, muss auch die zurückgenommene hin.
+        const changes = { ...shadowEditDiff(st.view, values.current, true), ...shadowDiff(st.base, st.view, values.current) };
+        const r = await wled.settingsShadow(id, { action: 'submit', page, changes, ops: ops.current });
+        dispatch({ type: 'busy', on: false });
+        if (r.ok) {
+          values.current = {}; // gespeichert: der neu gelesene Stand ist die Wahrheit
+          ops.current = [];
+          await fresh();
+          afterSave.current?.();
+          return { ok: true, effect: r.result?.effect, alerts: r.result?.alerts ?? [] };
+        }
+        if (r.error) {
+          if (r.error === 'locked') locked.current();
+          else dispatch({ type: 'error', error: r.error, detail: r.detail });
+          return null;
+        }
+        const result = r.result!;
+        if (result.failure === 'locked') locked.current();
+        // Die Seite kann Felder zurückgesetzt haben (etwa einen belegten Pin freiräumen): Stand übernehmen
+        if (needsResync(result)) await apply(() => ops.current, () => shadowEditDiff(current.current.view, values.current, true));
+        if (result.failure === 'invalid' && result.invalid) {
+          const map: Record<string, string> = {};
+          for (const i of result.invalid) map[i.name] = invalidReason(i.kind, current.current.view?.fields[i.name], i.msg);
+          dispatch({ type: 'invalid', map });
+        }
+        return { ok: false, failure: result.failure, alerts: result.alerts };
+      } finally {
+        saving.current = false;
+      }
+    });
+  }, [serial, id, page, fresh, apply]);
 
-  const revert = useCallback(async (): Promise<void> => {
-    window.clearTimeout(preview.current);
-    values.current = {}; // verwerfen
-    await fresh();
-  }, [fresh]);
-
-  const value = useCallback((name: string): string => {
-    if (name in values.current) return values.current[name];
-    const v = current.current.view?.fields[name]?.v;
-    return Array.isArray(v) ? '' : ((v as string | undefined) ?? '');
-  }, []);
+  const revert = useCallback(
+    (): Promise<void> =>
+      serial(async () => {
+        window.clearTimeout(preview.current);
+        values.current = {}; // verwerfen
+        ops.current = [];
+        await fresh();
+      }),
+    [serial, fresh],
+  );
 
   const diff = shadowDiff(s.base, s.view, values.current);
   return { ...s, page, values: values.current, diff, dirty: s.structural || Object.keys(diff).length > 0, set, op, save, revert, value };

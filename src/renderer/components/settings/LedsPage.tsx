@@ -1,11 +1,13 @@
 /** LED-Einstellungen: Ausgänge, Farbordnung, Hardware und Grundwerte — geprüft und gespeichert von der Geräteseite. */
 
+import { useEffect, useState } from 'react';
 import { t } from '../../../shared/i18n';
 import { PIN_LABELS, SHADOW_TITLES, STATE_LABELS } from '../../../shared/settings-labels';
-import { chrId } from '../../../shared/settings-shadow';
+import { chrId, parseShadowName } from '../../../shared/settings-shadow';
+import { Icon } from '../Icon';
 import { Col, FormGrid, ItemRow, Row, Section } from './atoms';
 import { ShadowFrame, ShadowRest, type OpenWeb } from './ShadowFrame';
-import { placer, type ShadowPageApi } from './ShadowPage';
+import { pinOptionLabel, placer, type ShadowPageApi } from './ShadowPage';
 
 const say = (map: Record<string, string>, raw: string | undefined): string | undefined => (raw === undefined ? undefined : map[raw] ? t(map[raw]) : raw);
 
@@ -25,6 +27,7 @@ function LedsForm({ api, placed }: { api: ShadowPageApi; placed: Set<string> }) 
   const overrides = view.rows.com ?? [];
   const buttons = view.rows.btn ?? [];
   const locked = new Set<string>(Array.isArray(meta.locked) ? meta.locked : []);
+  const [openOutputs, setOpenOutputs] = useState<Record<number, boolean>>({ 0: true });
 
   /** Feld einer Zeile: Grundname + Index-Buchstabe; die Beschriftung der Pins und Schalter hängt vom LED-Typ ab. */
   const busCtl = (i: number, base: string, extra: Record<string, string | boolean> = {}) => {
@@ -52,6 +55,50 @@ function LedsForm({ api, placed }: { api: ShadowPageApi; placed: Set<string> }) 
         ...(usage.bb ? [t('BitBang {used}/{max}', { used: usage.bb, max: meta.maxBB ?? 0 })] : []),
       ].join(', ')
     : '';
+
+  const jumpTo = (id: string): void => {
+    const target = document.getElementById(id);
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    target?.focus({ preventScroll: true });
+  };
+  const addOutput = (): void => {
+    setOpenOutputs((prev) => ({ ...prev, [buses.length]: true }));
+    void api.op([{ op: 'rows', list: 'bus', delta: 1 }]);
+  };
+  const removeLastOutput = (): void => {
+    const removed = buses.length - 1;
+    setOpenOutputs((prev) => {
+      const next = { ...prev };
+      delete next[removed];
+      return next;
+    });
+    void api.op([{ op: 'rows', list: 'bus', delta: -1 }]);
+  };
+  // Ein eingeklappter Ausgang, den die Seite wegen eines Feldes bemängelt hat, klappt auf — sonst bliebe das Feld versteckt.
+  useEffect(() => {
+    const rowOf = (index: string): number => index.charCodeAt(0) - (index.charCodeAt(0) >= 65 ? 55 : 48);
+    const rows = Object.keys(api.invalid)
+      .map((name) => parseShadowName('leds', name).index)
+      .filter((index): index is string => !!index && buses.some((_, i) => chrId(i) === index))
+      .map(rowOf);
+    if (!rows.length) return;
+    setOpenOutputs((prev) => {
+      if (rows.every((i) => prev[i] === true)) return prev;
+      return { ...prev, ...Object.fromEntries(rows.map((i) => [i, true])) };
+    });
+  }, [api.invalid, buses]);
+  const outputSummary = (i: number): string => {
+    const suffix = chrId(i);
+    const typeName = `LT${suffix}`;
+    const typeValue = api.value(typeName);
+    const type = view.fields[typeName]?.opts?.find((opt) => opt.v === typeValue)?.t ?? typeValue;
+    const length = api.value(`LC${suffix}`);
+    const pins = [0, 1, 2, 3, 4]
+      .map((p) => ({ name: `L${p}${suffix}`, value: api.value(`L${p}${suffix}`) }))
+      .filter((pin) => view.fields[pin.name]?.vis && pin.value && pin.value !== '-1' && pin.value !== 'unused')
+      .map((pin) => pinOptionLabel(pin.value));
+    return [type, length ? `${length} LEDs` : '', pins.length ? `GPIO ${pins.join(', ')}` : ''].filter(Boolean).join(' · ');
+  };
 
   return (
     <FormGrid>
@@ -92,7 +139,21 @@ function LedsForm({ api, placed }: { api: ShadowPageApi; placed: Set<string> }) 
       {meta.fpsHigh && <p className="st-warn">{t('Hoher FPS-Modus ist experimentell.')}</p>}
       {meta.fpsWarn && <p className="st-warn">{t('Sichere zuerst die Konfiguration und die Presets von WLED!')}</p>}
 
-      <Section title={t('Helligkeit und Strom')}>
+      <nav className="st-page-nav" aria-label={t('LED-Bereiche')}>
+        {[
+          ['leds-power', t('Helligkeit und Strom')],
+          ['leds-outputs', t('LED-Ausgänge')],
+          ['leds-color', t('Farbe und Weiß')],
+          ['leds-buttons', t('Taster und Peripherie')],
+          ['leds-advanced', t('Erweitert')],
+        ].map(([id, label]) => (
+          <button key={id} type="button" className="st-page-nav-link" onClick={() => jumpTo(id)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <Section id="leds-power" title={t('Helligkeit und Strom')}>
         {ctl('BF')}
         {ctl('ABL')}
         {ctl('MA')}
@@ -100,13 +161,14 @@ function LedsForm({ api, placed }: { api: ShadowPageApi; placed: Set<string> }) 
       </Section>
 
       <Section
+        id="leds-outputs"
         title={t('LED-Ausgänge')}
         actions={
           <>
-            <button type="button" className="btn small" disabled={api.busy || buses.length >= 35} onClick={() => void api.op([{ op: 'rows', list: 'bus', delta: 1 }])}>
+            <button type="button" className="btn small" disabled={api.busy || buses.length >= 35} onClick={addOutput}>
               {t('Ausgang hinzufügen')}
             </button>
-            <button type="button" className="btn small" disabled={api.busy || buses.length <= 1} title={t('Entfernt den letzten Ausgang')} onClick={() => void api.op([{ op: 'rows', list: 'bus', delta: -1 }])}>
+            <button type="button" className="btn small" disabled={api.busy || buses.length <= 1} title={t('Entfernt den letzten Ausgang')} onClick={removeLastOutput}>
               {t('Ausgang entfernen')}
             </button>
           </>
@@ -121,22 +183,46 @@ function LedsForm({ api, placed }: { api: ShadowPageApi; placed: Set<string> }) 
             <span>{t('Eigene Startindizes')}</span>
           </label>
         </Row>
-        {buses.map((names, i) => (
-          <div className="st-card" key={`${i}:${names.join()}`}>
-            <div className="st-card-head">
-              <h4>{t(SHADOW_TITLES.bus, { n: i + 1 })}</h4>
-              {buses.length > 1 && i === buses.length - 1 && (
-                <button type="button" className="btn small ghost" disabled={api.busy} onClick={() => void api.op([{ op: 'rows', list: 'bus', delta: -1 }])}>
-                  {t('Entfernen')}
-                </button>
-              )}
-            </div>
-            <Row>
-              {busCtl(i, 'LT', { width: 'l' })}
-              {busCtl(i, 'LAsel', { width: 'l' })}
-              {busCtl(i, 'LA')}
-            </Row>
-            <Row>
+        {buses.map((names, i) => {
+          const collapsible = buses.length > 1;
+          const open = !collapsible || openOutputs[i] === true;
+          const bodyId = `led-output-body-${i}`;
+          const title = t(SHADOW_TITLES.bus, { n: i + 1 });
+          return (
+            <div className={`st-card st-output${open ? ' open' : ''}`} key={`${i}:${names.join()}`}>
+              <div className="st-card-head st-output-head">
+                {collapsible ? (
+                  <button
+                    type="button"
+                    className="st-output-toggle"
+                    aria-expanded={open}
+                    aria-controls={bodyId}
+                    title={open ? t('Ausgang zuklappen') : t('Ausgang aufklappen')}
+                    onClick={() => setOpenOutputs((prev) => ({ ...prev, [i]: !open }))}
+                  >
+                    <Icon name="chevron" size={14} />
+                    <span className="st-output-heading">{title}</span>
+                    <span className="st-output-summary">{outputSummary(i)}</span>
+                  </button>
+                ) : (
+                  <div className="st-output-title">
+                    <h4>{title}</h4>
+                    <span className="st-output-summary">{outputSummary(i)}</span>
+                  </div>
+                )}
+                {collapsible && i === buses.length - 1 && (
+                  <button type="button" className="btn small ghost" disabled={api.busy} onClick={removeLastOutput}>
+                    {t('Entfernen')}
+                  </button>
+                )}
+              </div>
+              <div id={bodyId} className="st-output-body" hidden={!open}>
+                <Row className="st-output-primary">
+                  {busCtl(i, 'LT', { width: 'l' })}
+                  {busCtl(i, 'LAsel', { width: 'l' })}
+                  {busCtl(i, 'LA')}
+                </Row>
+                <Row className="st-output-primary st-output-values">
               {busCtl(i, 'MA')}
               {busCtl(i, 'LC', { unit: 'LEDs', width: 'm' })}
               {busCtl(i, 'LS', { unit: 'LEDs' })}
@@ -200,15 +286,18 @@ function LedsForm({ api, placed }: { api: ShadowPageApi; placed: Set<string> }) 
               </div>
             )}
             {/* Alles Weitere dieser Zeile, was eine neuere Firmware hier zeigt */}
-            {names.filter((n) => !placed.has(n) && view.fields[n]?.vis).map((n) => (
-              <Row key={n}>{ctl(n)}</Row>
-            ))}
-          </div>
-        ))}
+                {names.filter((n) => !placed.has(n) && view.fields[n]?.vis).map((n) => (
+                  <Row key={n}>{ctl(n)}</Row>
+                ))}
+              </div>
+            </div>
+          );
+        })}
       </Section>
 
       {view.fields.XS0 && (
         <Section
+          id="leds-overrides"
           title={t('Farbordnungs-Overrides')}
           intro={t('Überschreibt die Farbordnung für einen LED-Bereich, ohne den Ausgang zu ändern.')}
           actions={
@@ -244,7 +333,7 @@ function LedsForm({ api, placed }: { api: ShadowPageApi; placed: Set<string> }) 
         </Section>
       )}
 
-      <Section title={t('Farbe und Weiß')}>
+      <Section id="leds-color" title={t('Farbe und Weiß')}>
         {ctl('GC')}
         {ctl('GB')}
         {ctl('GV')}
@@ -253,6 +342,7 @@ function LedsForm({ api, placed }: { api: ShadowPageApi; placed: Set<string> }) 
       </Section>
 
       <Section
+        id="leds-buttons"
         title={t('Taster')}
         actions={
           <>
@@ -315,7 +405,7 @@ function LedsForm({ api, placed }: { api: ShadowPageApi; placed: Set<string> }) 
         {ctl('TB')}
         {ctl('TW')}
       </Section>
-      <Section size="half" title={t('Erweitert')}>
+      <Section id="leds-advanced" size="half" title={t('Erweitert')}>
         {ctl('PB')}
         {ctl('FR')}
       </Section>

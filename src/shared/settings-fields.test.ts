@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EN } from './i18n-en';
 import { ZH } from './i18n-zh';
 import { getPath, type Cfg } from './settings-cfg';
-import { JSON_PAGES, type FieldDef, type JsonPage } from './settings-fields';
+import { ALL_JSON_SECTIONS, foreignSections, JSON_PAGES, type FieldDef, type JsonPage } from './settings-fields';
 
 /**
  * /json/cfg eines echten Geräts (ESP32-C3, WLED 17.x, ein LED-Ausgang, drei Tasten, AudioReactive),
@@ -412,5 +412,25 @@ describe('Feldtabelle gegen die Konfiguration eines echten Geräts', () => {
   it('die Einheiten der Firmware in Anzeige-Einheiten: Timeout 25 → 2500 ms', () => {
     const f = fieldsOf('sync').find((x) => x.path === 'if.live.timeout')!;
     expect((getPath(SAMPLE, f.path) as number) * f.scale!).toBe(2500);
+  });
+
+  it('Sync und Time teilen sich keine übergeordneten if.va-Abschnitte', () => {
+    expect(JSON_PAGES.sync.sections).toContain('if.va');
+    expect(JSON_PAGES.time.sections).toContain('if.va.macros');
+    expect(JSON_PAGES.time.sections).not.toContain('if.va');
+  });
+});
+describe('foreignSections', () => {
+  it('findet Abschnitte anderer Seiten, die innerhalb der Abschnitte dieser Seite liegen', () => {
+    expect(foreignSections('sync')).toEqual(['if.va.macros']);
+    expect(foreignSections('ui-settings')).toEqual(['id.inv']);
+    expect(foreignSections('time')).toEqual([]);
+    expect(foreignSections('sec')).toEqual([]);
+    expect(foreignSections('um')).toEqual([]);
+  });
+
+  it('jeder Abschnitt kommt in der Gesamtliste genau einmal vor', () => {
+    expect(new Set(ALL_JSON_SECTIONS).size).toBe(ALL_JSON_SECTIONS.length);
+    for (const def of Object.values(JSON_PAGES)) for (const s of def.sections) expect(ALL_JSON_SECTIONS).toContain(s);
   });
 });

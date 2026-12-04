@@ -5,8 +5,8 @@
 
 import { useRef, useState, type ReactNode } from 'react';
 import { t } from '../../../shared/i18n';
-import { buildPayload, getPath, readBackMismatches, sectionChanges, type Cfg } from '../../../shared/settings-cfg';
-import { findField, JSON_PAGES, type FieldDef, type JsonPage } from '../../../shared/settings-fields';
+import { buildPayload, getPath, PRESERVE_KEYS, readBackMismatches, sectionChanges, type Cfg } from '../../../shared/settings-cfg';
+import { findField, foreignSections, JSON_PAGES, type FieldDef, type JsonPage } from '../../../shared/settings-fields';
 import type { DevicePage } from '../../../shared/types';
 import { wled } from '../../lib/store';
 import { BitmaskInput, CheckField, Field, FormGrid, IpInput, LatLonInput, Notice, NumberInput, SaveBar, Section, SelectInput, TextInput } from './atoms';
@@ -14,6 +14,8 @@ import { invalidReason } from './ShadowPage';
 
 export interface Saved {
   cfg: Cfg;
+  /** Stand beim Abschicken; damit bleiben Eingaben während der Requests erhalten. */
+  sent: Cfg;
   sections: readonly string[];
   /** Blätter, die das Gerät nicht übernommen hat: die Oberfläche behält dafür die Eingabe. */
   missed: readonly string[];
@@ -63,13 +65,15 @@ const passwordsOf = (page: JsonPage): string[] =>
  */
 export function useJsonSave(page: JsonPage, ctx: JsonCtx, validate?: () => string | null, explain?: (missed: string[], changes: string[]) => string | null) {
   const def = JSON_PAGES[page];
+  // In den Abschnitten dieser Seite liegende Abschnitte anderer Seiten (if.va.macros in if.va) zählen nicht zu ihr
+  const foreign = foreignSections(page);
   const form = useRef<HTMLFormElement>(null);
   const [attempt, setAttempt] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState<Record<string, string>>({});
   const [error, setError] = useState<ReactNode | null>(null);
   const [note, setNote] = useState<{ kind: 'ok' | 'warn'; text: ReactNode } | null>(null);
-  const changes = sectionChanges(ctx.cfg, ctx.draft, def.sections);
+  const changes = sectionChanges(ctx.cfg, ctx.draft, def.sections, foreign);
   const dirty = changes.length > 0;
   const list = (paths: readonly string[]): string => [...new Set(paths.map((p) => pathLabel(page, p)))].join(', ');
 
@@ -101,21 +105,22 @@ export function useJsonSave(page: JsonPage, ctx: JsonCtx, validate?: () => strin
     }
     setBusy(true);
     setBad({});
-    const payload = buildPayload(ctx.cfg, ctx.draft, def.sections);
+    const sent = structuredClone(ctx.draft);
+    const payload = buildPayload(ctx.cfg, sent, def.sections, PRESERVE_KEYS, foreign);
     const r = await wled.settingsSave(ctx.id, payload);
     setBusy(false);
     if (r.ok) {
       const secrets = new Set(passwordsOf(page));
       // Passwörter gibt das Gerät nicht heraus; nur ihre Länge (pskl) verrät, ob es eines übernommen hat.
-      let missed = r.cfg ? readBackMismatches(r.cfg, ctx.draft, changes.filter((p) => !secrets.has(p))) : [];
+      let missed = r.cfg ? readBackMismatches(r.cfg, sent, changes.filter((p) => !secrets.has(p))) : [];
       if (r.cfg) {
         for (const p of changes.filter((p) => secrets.has(p))) {
-          const sent = getPath(ctx.draft, p);
+          const value = getPath(sent, p);
           const length = getPath(r.cfg, p.replace(/\.psk$/, '.pskl'));
-          if (typeof sent === 'string' && typeof length === 'number' && sent.length !== length) missed.push(p);
+          if (typeof value === 'string' && typeof length === 'number' && value.length !== length) missed.push(p);
         }
       }
-      const result: Saved = { cfg: r.cfg ?? ctx.cfg, sections: def.sections, missed, verified: !!r.cfg };
+      const result: Saved = { cfg: r.cfg ?? ctx.cfg, sent, sections: def.sections, missed, verified: !!r.cfg };
       ctx.onSaved(result);
       if (!r.cfg) setNote({ kind: 'warn', text: t('Gespeichert. Den Gerätestand konnte die App danach nicht zurücklesen.') });
       else if (missed.length) setNote({ kind: 'warn', text: explain?.(missed, changes) ?? t('Gespeichert. Nicht übernommen hat das Gerät: {fields}', { fields: list(missed) }) });
@@ -219,8 +224,13 @@ function FieldControl({ f, ctx, bad }: { f: FieldDef; ctx: JsonCtx; bad: Record<
   const off = ctx.hwPins;
 
   switch (f.kind) {
-    case 'check':
-      return wrap(<CheckField checked={f.invert ? raw !== true : raw === true} onChange={(v) => set(f.invert ? !v : v)} label={label} hint={hint} disabled={off} />);
+    case 'check': {
+      // In der Form schreiben, in der das Gerät den Schalter meldet (etwa 0/1 statt false): Sonst gälte die
+      // Rücknahme einer Änderung immer noch als Änderung, und der Abgleich nach dem Speichern schlug fehl.
+      const on = raw === true || raw === 1;
+      const asDevice = (v: boolean): unknown => (typeof raw === 'number' ? (v ? 1 : 0) : v);
+      return wrap(<CheckField checked={f.invert ? !on : on} onChange={(v) => set(asDevice(f.invert ? !v : v))} label={label} hint={hint} disabled={off} />);
+    }
     case 'bitmask':
       return wrap(
         <Field label={label} hint={hint} error={error} inline>

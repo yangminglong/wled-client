@@ -55,11 +55,16 @@ export function TimePage({ ctx, presets }: { ctx: JsonCtx; presets: Presets }) {
       save={save}
       after={(id) =>
         id === 'countdown'
-          ? [<CountdownGoal key="goal" ctx={ctx} size="half" />]
+          ? getPath(ctx.draft, 'ol.cntdwn') === true
+            ? [<CountdownGoal key="goal" ctx={ctx} size="half" />]
+            : []
           : id === 'macros'
             ? [
-                <ButtonMacros key="buttons" ctx={ctx} presets={presets} />,
-                <AlexaMacros key="alexa" ctx={ctx} presets={presets} size="half" />,
+                // Erst sichtbare Abschnitte an FormGrid übergeben; null-Komponenten dürfen keinen Halbzeilen-Partner belegen.
+                ...(Array.isArray(getPath(ctx.draft, 'hw.btn.ins')) && (getPath(ctx.draft, 'hw.btn.ins') as unknown[]).length > 0
+                  ? [<ButtonMacros key="buttons" ctx={ctx} presets={presets} />]
+                  : []),
+                ...(Array.isArray(getPath(ctx.draft, 'if.va.macros')) ? [<AlexaMacros key="alexa" ctx={ctx} presets={presets} size="half" />] : []),
                 <Timers key="timers" ctx={ctx} presets={presets} />,
               ]
             : null

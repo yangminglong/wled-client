@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { accepted, applyPatch, buildPayload, buildPatch, changedLeaves, getPath, hasHwBusPins, inSections, pickPaths, PRESERVE_KEYS, readBackMismatches, sectionChanges, setPath, type Cfg } from './settings-cfg';
+import { accepted, applyPatch, buildPayload, buildPatch, changedLeaves, getPath, hasHwBusPins, inSections, mergeSavedConfig, pickPaths, PRESERVE_KEYS, readBackMismatches, sectionChanges, setPath, type Cfg } from './settings-cfg';
+
+/** Wie /json/cfg: „if.va“ gehört der Sync-Seite, „if.va.macros“ der Zeit-Seite; „id“ der Oberflächen-Seite, „id.inv“ der Sync-Seite. */
+const pages = (): Cfg => ({ id: { name: 'WLED', inv: 'Light' }, if: { sync: { send: false }, va: { ledcount: 30, macros: [{ macro: '' }, { macro: '' }] } } });
 
 const base = (): Cfg => ({
   id: { name: 'WLED', sui: false },
@@ -145,15 +148,17 @@ describe('hasHwBusPins', () => {
 });
 
 describe('accepted und readBackMismatches', () => {
-  it('nimmt Rundungen und abgeschnittene Nachkommastellen', () => {
+  it('nimmt Rundungen und nur bei ganzen Feldern abgeschnittene Nachkommastellen', () => {
     expect(accepted(25, 25)).toBe(true);
     expect(accepted(25.00001, 25)).toBe(true);
     expect(accepted(2.2, Math.fround(2.2))).toBe(true); // float32
-    expect(accepted(25.5, 25)).toBe(true); // Festkommastelle: Einheiten von 100 ms
+    expect(accepted(25.5, 25, 'if.sync.port0')).toBe(true); // ganzzahliges Feld schneidet ab
     expect(accepted(48.15, Math.fround(48.15))).toBe(true);
-    expect(accepted(21325, 21324)).toBe(false); // ein Port daneben ist nicht übernommen
-    expect(accepted(25.9, 25)).toBe(true); // ganzzahliges Feld schneidet ab
-    expect(accepted(26, 25)).toBe(false);
+    expect(accepted(48.15, 48.14)).toBe(false); // Fließkommawerte nicht auf den ganzzahligen Teil kürzen
+    expect(accepted(48.15, 48.14, 'if.ntp.lt')).toBe(false);
+    expect(accepted(21325, 21324, 'if.sync.port0')).toBe(false); // ein Port daneben ist nicht übernommen
+    expect(accepted(25.9, 25, 'if.sync.port0')).toBe(true);
+    expect(accepted(26, 25, 'if.sync.port0')).toBe(false);
     expect(accepted(true, true)).toBe(true);
     expect(accepted(true, false)).toBe(false);
     expect(accepted('abc', 'abc')).toBe(true);
@@ -161,7 +166,7 @@ describe('accepted und readBackMismatches', () => {
 
   it('vergleicht Arrays und Objekte Element für Element', () => {
     expect(accepted([192, 168, 4, 1], [192, 168, 4, 1])).toBe(true);
-    expect(accepted([192, 168, 4], [192, 168, 4, 1])).toBe(true); // kürzer gesendet als gemeldet
+    expect(accepted([192, 168, 4], [192, 168, 4, 1])).toBe(false); // zu kurz bedeutet nicht übernommen
     expect(accepted([192, 168, 4, 1], [192, 168, 4])).toBe(false);
     expect(accepted({ a: 1, b: 'x' }, { a: 1 })).toBe(true); // was das Gerät nicht meldet, bleibt offen
     expect(accepted({ a: 1 }, { a: 2 })).toBe(false);
@@ -174,5 +179,84 @@ describe('accepted und readBackMismatches', () => {
     expect(changes).toEqual(['if.sync.port0', 'if.ntp.offset']);
     expect(readBackMismatches(now, draft, changes)).toEqual(['if.sync.port0', 'if.ntp.offset']);
     expect(readBackMismatches(draft, draft, changes)).toEqual([]);
+  });
+});
+
+describe('mergeSavedConfig', () => {
+  it('behält Eingaben, die während einer erfolgreich zurückgelesenen Speicherung entstehen', () => {
+    const cfg: Cfg = { id: { name: 'A' } };
+    const sent: Cfg = { id: { name: 'B' } };
+    const draft: Cfg = { id: { name: 'C' } };
+    const out = mergeSavedConfig(cfg, draft, { cfg: sent, sent, sections: ['id'], missed: [], verified: true }, ['id']);
+    expect(out.cfg).toEqual(sent);
+    expect(out.draft).toEqual(draft);
+    expect(sectionChanges(out.cfg, out.draft, ['id'])).toEqual(['id.name']);
+  });
+
+  it('markiert ohne Rückfrage nur gesendete Werte als gespeichert', () => {
+    const cfg: Cfg = { id: { name: 'A' } };
+    const sent: Cfg = { id: { name: 'B' } };
+    const draft: Cfg = { id: { name: 'C' } };
+    const out = mergeSavedConfig(cfg, draft, { cfg, sent, sections: ['id'], missed: [], verified: false }, ['id']);
+    expect(out.cfg).toEqual(sent);
+    expect(out.draft).toEqual(draft);
+    expect(sectionChanges(out.cfg, out.draft, ['id'])).toEqual(['id.name']);
+  });
+
+  it('erhält ungespeicherte Änderungen anderer Abschnitte', () => {
+    const cfg: Cfg = { id: { name: 'A' }, ota: { lock: false } };
+    const sent: Cfg = { id: { name: 'B' }, ota: { lock: false } };
+    const draft: Cfg = { id: { name: 'B' }, ota: { lock: true } };
+    const out = mergeSavedConfig(cfg, draft, { cfg: sent, sent, sections: ['id'], missed: [], verified: true }, ['id', 'ota']);
+    expect(out.cfg).toEqual(sent);
+    expect(out.draft).toEqual(draft);
+  });
+});
+describe('buildPayload mit fremden Abschnitten', () => {
+  it('schickt den Abschnitt einer anderen Seite mit dem Gerätestand, nicht mit deren offener Eingabe', () => {
+    const draft = pages();
+    (draft.if as Cfg).sync = { send: true }; // Änderung der Sync-Seite
+    (draft.if as Cfg).va = { ledcount: 30, macros: [{ macro: 'A' }, { macro: '' }] }; // ungespeicherte Änderung der Zeit-Seite
+    expect(buildPayload(pages(), draft, ['if.sync', 'if.va'], [], ['if.va.macros'])).toEqual({
+      if: { sync: { send: true }, va: { ledcount: 30, macros: [{ macro: '' }, { macro: '' }] } },
+    });
+  });
+
+  it('lässt einen fremden Abschnitt weg, den das Gerät nicht kennt', () => {
+    const cfg: Cfg = { if: { sync: { send: false }, va: { ledcount: 30 } } };
+    const draft: Cfg = { if: { sync: { send: true }, va: { ledcount: 30, macros: [{ macro: 'x' }] } } };
+    expect(buildPayload(cfg, draft, ['if.sync', 'if.va'], [], ['if.va.macros'])).toEqual({ if: { sync: { send: true }, va: { ledcount: 30 } } });
+  });
+
+  it('ohne fremde Abschnitte bleibt es beim bisherigen Payload', () => {
+    const draft = pages();
+    (draft.id as Cfg).name = 'Neu';
+    expect(buildPayload(pages(), draft, ['id'])).toEqual({ id: { name: 'Neu', inv: 'Light' } });
+  });
+});
+
+describe('sectionChanges mit Ausschluss', () => {
+  it('zählt Abschnitte anderer Seiten nicht zu den Änderungen dieser Seite', () => {
+    const draft = pages();
+    (draft.if as Cfg).va = { ledcount: 30, macros: [{ macro: 'A' }, { macro: '' }] };
+    expect(sectionChanges(pages(), draft, ['if.sync', 'if.va'])).toEqual(['if.va.macros']);
+    expect(sectionChanges(pages(), draft, ['if.sync', 'if.va'], ['if.va.macros'])).toEqual([]);
+  });
+});
+
+describe('accepted: Schalter', () => {
+  it('gleicht true/false mit 0/1 ab — manche Felder meldet das Gerät als Zahl, die Oberfläche schreibt einen Wahrheitswert', () => {
+    expect(accepted(true, 1)).toBe(true);
+    expect(accepted(false, 0)).toBe(true);
+    expect(accepted(1, true)).toBe(true);
+    expect(accepted(true, 0)).toBe(false);
+    expect(accepted(false, 1)).toBe(false);
+    expect(accepted(true, 2)).toBe(false);
+  });
+
+  it('listet „ol.clock“ nach dem Speichern nicht als nicht übernommen', () => {
+    const draft: Cfg = { ol: { clock: true } };
+    expect(readBackMismatches({ ol: { clock: 1 } }, draft, ['ol.clock'])).toEqual([]);
+    expect(readBackMismatches({ ol: { clock: 0 } }, draft, ['ol.clock'])).toEqual(['ol.clock']);
   });
 });

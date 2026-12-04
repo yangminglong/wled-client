@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { t } from '../shared/i18n';
 import { hasHwBusPins, type Cfg } from '../shared/settings-cfg';
-import type { ShadowChanges, ShadowLoadError, ShadowOp, ShadowPage, ShadowResult, ShadowSnapshot } from '../shared/settings-shadow';
+import { classifyMessage, type ShadowChanges, type ShadowLoadError, type ShadowOp, type ShadowPage, type ShadowResult, type ShadowSnapshot } from '../shared/settings-shadow';
 import type {
   DevicePage,
   SettingsBackupResult,
@@ -43,6 +43,8 @@ export interface SettingsDeps {
   refresh(id: string): void;
   /** Fenster absichern (Navigation, neue Fenster). */
   secure(win: BrowserWindow): void;
+  /** Die App ist beim Beenden: Einstellungsfenster schließen dann ohne eigene Rückfrage (siehe confirmQuit). */
+  isQuitting(): boolean;
 }
 
 export interface ShadowRequest {
@@ -88,6 +90,8 @@ export class SettingsWindows {
   private wins = new Map<string, BrowserWindow>();
   private dirty = new Set<string>();
   private closing = new Set<string>();
+  /** Läuft gerade die Rückfrage vor dem Beenden der App (siehe confirmQuit). */
+  private quitDialog: Promise<boolean> | null = null;
   private engine: ShadowEngine | null = null;
 
   constructor(private deps: SettingsDeps) {}
@@ -129,7 +133,8 @@ export class SettingsWindows {
       win.webContents.send('settings-focus', id);
     });
     win.on('close', (e) => {
-      if (this.closing.has(id) || !this.dirty.has(id)) return;
+      // Beim Beenden der App hat schon die gemeinsame Rückfrage stattgefunden (confirmQuit) — hier nicht noch einmal.
+      if (this.deps.isQuitting() || this.closing.has(id) || !this.dirty.has(id)) return;
       e.preventDefault();
       void dialog
         .showMessageBox(win, {
@@ -166,6 +171,36 @@ export class SettingsWindows {
   setDirty(id: string, dirty: boolean): void {
     if (dirty) this.dirty.add(id);
     else this.dirty.delete(id);
+  }
+
+  /**
+   * Rückfrage vor dem Beenden der App, einmal für alle Geräte: Sie kommt vor jedem Aufräumen, sonst bliebe
+   * die App bei einem Abbruch ohne Geräteverbindungen zurück. Löst mit true auf, wenn beendet werden darf
+   * (auch wenn es nichts zu fragen gab), mit false, wenn der Nutzer bleibt.
+   */
+  confirmQuit(): Promise<boolean> {
+    const ids = [...this.dirty].filter((id) => {
+      const win = this.wins.get(id);
+      return !!win && !win.isDestroyed();
+    });
+    if (ids.length === 0) return Promise.resolve(true);
+    if (!this.quitDialog) {
+      const names = ids.map((id) => this.deps.name(id)).join(', ');
+      this.quitDialog = dialog
+        .showMessageBox(this.wins.get(ids[0])!, {
+          type: 'warning',
+          buttons: [t('Trotzdem beenden'), t('Abbrechen')],
+          defaultId: 1,
+          cancelId: 1,
+          message: t('Ungespeicherte Änderungen'),
+          detail: t('In den Einstellungen von {names} gibt es noch nicht gespeicherte Änderungen. Beim Beenden der App gehen sie verloren.', { names }),
+        })
+        .then(({ response }) => response === 0, () => false)
+        .finally(() => {
+          this.quitDialog = null;
+        });
+    }
+    return this.quitDialog;
   }
 
   info(id: string): { host: string; name: string } | null {
@@ -231,8 +266,11 @@ export class SettingsWindows {
       });
       const text = await readCapped(res).catch(() => '');
       if (res.ok) return { ok: true };
-      const { sub } = readMessage(text);
-      if (sub.includes('Redirecting')) return { ok: false, denied: true };
+      // Der Grund steht in der Überschrift der Antwortseite, nicht im Status (alle Fälle sind 401): „PIN rejected“
+      // heißt falsche PIN, „Access Denied“ heißt Sperrzeit nach einem Fehlversuch („unlock OTA“) oder ein
+      // Zugriff aus einem fremden Netz („Redirecting“).
+      const { title, sub } = readMessage(text);
+      if (classifyMessage(res.status, title, sub).failure === 'denied') return { ok: false, denied: true };
       return { ok: false, locked: true, retryAfterMs: PIN_COOLDOWN_MS };
     } catch (err) {
       return { ok: false, error: reason(err) };
@@ -242,19 +280,25 @@ export class SettingsWindows {
   /**
    * PIN setzen oder entfernen. Nur der Formularweg kennt das Feld — und er behandelt fehlende
    * Kontrollkästchen als „aus“. Deshalb werden die OTA-Schalter mit ihrem aktuellen Stand
-   * mitgeschickt, sonst würde ein PIN-Wechsel die OTA-Sperre aufheben.
+   * mitgeschickt, sonst würde ein PIN-Wechsel die OTA-Sperre aufheben. Die OTA-Passphrase braucht es
+   * dazu nicht (der PIN steht vor der Passwortprüfung), und ungesperrt würde „OP“ eine neue setzen.
    */
-  async setPin(id: string, pin: string | null, otaPass: string | undefined): Promise<SettingsPinResult> {
+  async setPin(id: string, pin: string | null): Promise<SettingsPinResult> {
     const host = this.deps.host(id);
     if (!host) return { ok: false, error: t('Gerät nicht gefunden') };
     if (pin !== null && !/^\d{4}$/.test(pin)) return { ok: false, error: t('PIN muss aus 4 Ziffern bestehen') };
-    const cfg = await requestJson<Cfg>(host, '/json/cfg', { timeout: TIMEOUT_MS }).catch(() => undefined);
-    const ota = (cfg?.ota ?? {}) as Record<string, unknown>;
+    let cfg: Cfg;
+    try {
+      cfg = await requestJson<Cfg>(host, '/json/cfg', { timeout: TIMEOUT_MS });
+    } catch {
+      // Ohne den aktuellen Stand wären alle OTA-Kontrollkästchen unbekannt; das Formular würde sie löschen.
+      return { ok: false, error: t('Die aktuellen Einstellungen konnten nicht gelesen werden. Der PIN wurde nicht geändert.') };
+    }
+    const ota = (cfg.ota ?? {}) as Record<string, unknown>;
     const fields: Record<string, string> = { PIN: pin ?? '' };
     for (const [name, flag] of [['NO', 'lock'], ['OW', 'lock-wifi'], ['AO', 'aota'], ['SU', 'same-subnet']] as const) {
       if (ota[flag] === true) fields[name] = 'on';
     }
-    if (otaPass) fields.OP = otaPass;
     try {
       const res = await fetch(`http://${host}/settings/sec`, {
         method: 'POST',
@@ -264,8 +308,10 @@ export class SettingsWindows {
       });
       if (res.ok) return { ok: true };
       const { title, sub } = readMessage(await res.text().catch(() => ''));
-      if (title === 'Error' && sub.includes('Password incorrect')) return { ok: false, password: true };
-      if (sub.includes('Redirecting')) return { ok: false, denied: true };
+      const failure = classifyMessage(res.status, title, sub).failure;
+      if (failure === 'ota-password') return { ok: false, password: true };
+      if (failure === 'denied') return { ok: false, denied: true };
+      // falsche PIN (das Gerät ist gesperrt), Sperrzeit oder unbekannte Antwort mit 401
       return { ok: false, locked: true };
     } catch (err) {
       return { ok: false, error: reason(err) };

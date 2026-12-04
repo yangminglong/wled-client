@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyMessage, chrId, isMac12, listShadowOf, needsResync, normalizeMac, parseAlert, parseShadowName, SHADOW_LISTS, SHADOW_PATHS, type ShadowResult } from './settings-shadow';
+import { classifyMessage, chrId, isMac12, listShadowOf, needsResync, normalizeMac, parseAlert, parseShadowName, pendingOps, recordOp, SHADOW_LISTS, SHADOW_PATHS, shadowDiff, shadowEditDiff, type ShadowField, type ShadowOp, type ShadowResult, type ShadowSnapshot } from './settings-shadow';
 
 describe('parseShadowName', () => {
   it('zerlegt Feldnamen in Grundname und Zeilenindex', () => {
@@ -135,6 +135,17 @@ describe('classifyMessage', () => {
     expect(classifyMessage(403, 'Error', 'Something else')).toEqual({ ok: false, failure: 'denied' });
   });
 
+  it('unterscheidet die drei Antworten mit Status 401 auf einen PIN-Versuch nach ihrer Überschrift', () => {
+    // falsche PIN; danach lehnt das Gerät auch die richtige für PIN_RETRY_COOLDOWN ab
+    expect(classifyMessage(401, 'PIN rejected', 'Redirecting...')).toEqual({ ok: false, failure: 'locked' });
+    // Versuch innerhalb der Sperrzeit
+    expect(classifyMessage(401, 'Access Denied', 'Please unlock OTA in security settings!')).toEqual({ ok: false, failure: 'ota-locked' });
+    // nicht aus dem lokalen Netz des Geräts
+    expect(classifyMessage(401, 'Access Denied', 'Redirecting...')).toEqual({ ok: false, failure: 'denied' });
+    // ohne lesbare Antwortseite gilt 401 als gesperrt
+    expect(classifyMessage(401, '', '')).toEqual({ ok: false, failure: 'locked' });
+  });
+
   it('ordnet unbekannte Antworten als unbekannt ein, statt Erfolg zu melden', () => {
     expect(classifyMessage(200, 'Welcome', '')).toEqual({ ok: false, failure: 'unknown' });
     expect(classifyMessage(500, 'Internal Server Error', '')).toEqual({ ok: false, failure: 'unknown' });
@@ -160,5 +171,87 @@ describe('needsResync, MAC-Prüfung', () => {
     expect(normalizeMac('00-11-22 33:44:55')).toBe('001122334455');
     expect(normalizeMac('00:11:22-33:44:55 ff ee')).toBe('001122334455'); // mehr als zwölf Ziffern: abschneiden
     expect(normalizeMac('aabbccddeeff0011')).toBe('AABBCCDDEEFF');
+  });
+});
+
+describe('shadowDiff', () => {
+  const field = (v: string): ShadowField => ({ v, tag: 'input', type: 'text', vis: true, dis: false, req: false });
+  const snap = (fields: Record<string, ShadowField>, order: string[]): ShadowSnapshot => ({ page: 'leds', fields, order, rows: {}, meta: {} });
+
+  it('übernimmt Änderungen in neu hinzugefügten Zeilen', () => {
+    const base = snap({ LC0: field('30') }, ['LC0']);
+    const view = snap({ LC0: field('30'), LC1: field('30') }, ['LC0', 'LC1']);
+    expect(shadowDiff(base, view, { LC1: '60' })).toEqual({ LC1: '60' });
+  });
+
+  it('sendet unveränderte Defaultwerte neuer Zeilen nicht', () => {
+    const base = snap({ LC0: field('30') }, ['LC0']);
+    const view = snap({ LC0: field('30'), LC1: field('30') }, ['LC0', 'LC1']);
+    expect(shadowDiff(base, view, {})).toEqual({});
+  });
+
+  it('vergleicht bestehende Felder weiterhin mit dem Grundsnapshot', () => {
+    const base = snap({ LC0: field('30') }, ['LC0']);
+    const view = snap({ LC0: field('30') }, ['LC0']);
+    expect(shadowDiff(base, view, { LC0: '60' })).toEqual({ LC0: '60' });
+  });
+
+  it('sendet beim Rückgängigmachen zum Grundwert auch den aktuellen Seitenstand zurück', () => {
+    const base = snap({ ABL: field('1'), RM: field('1') }, ['ABL', 'RM']);
+    const view = snap({ ABL: field('0'), RM: field('0') }, ['ABL', 'RM']);
+    expect(shadowDiff(base, view, { ABL: '1', RM: '1' })).toEqual({});
+    expect(shadowEditDiff(view, { ABL: '1', RM: '1' })).toEqual({ ABL: '1', RM: '1' });
+  });
+
+  it('replayed vorhandene Änderungen gegen den frischen Snapshot nach strukturellem Neuladen', () => {
+    const base = snap({ ABL: field('1') }, ['ABL']);
+    expect(shadowEditDiff(base, { ABL: '0' }, true)).toEqual({ ABL: '0' });
+  });
+
+  it('behält Eingaben in neuen Zeilen beim strukturellen Neuladen', () => {
+    const base = snap({ LC0: field('30') }, ['LC0']);
+    expect(shadowEditDiff(base, { LC1: '60' }, true)).toEqual({ LC1: '60' });
+  });
+});
+
+describe('pendingOps', () => {
+  const add: ShadowOp = { op: 'rows', list: 'bus', delta: 1 };
+  const remove: ShadowOp = { op: 'rows', list: 'bus', delta: -1 };
+
+  it('führt nur den Teil aus, den die Seite noch nicht hat', () => {
+    expect(pendingOps([], [add])).toEqual([add]);
+    expect(pendingOps([add], [add])).toEqual([]);
+    expect(pendingOps([add], [add, remove, add])).toEqual([remove, add]);
+  });
+
+  it('verlangt ein Neuladen, wenn die Seite eine andere oder längere Historie hat', () => {
+    expect(pendingOps([remove], [add])).toBeNull();
+    expect(pendingOps([add, add], [add])).toBeNull();
+    expect(pendingOps([add], [])).toBeNull();
+  });
+
+  it('unterscheidet Struktureingriffe danach, was die Seite bei ihnen liest', () => {
+    const two: ShadowOp = { op: 'rows', list: 'panel', delta: 1, count: 3, inputs: { PW: '8' } };
+    const three: ShadowOp = { op: 'rows', list: 'panel', delta: 1, count: 4, inputs: { PW: '16' } };
+    expect(pendingOps([two], [two, three])).toEqual([three]);
+    expect(pendingOps([two], [three])).toBeNull();
+  });
+});
+
+describe('recordOp', () => {
+  const device: Record<string, string> = { MPC: '2', PW: '8', PH: '8', MPH: '1', MPV: '1', PB: '0', PR: '0', PV: '0', PS: '0' };
+  const value = (name: string): string => device[name] ?? '';
+
+  it('hält für die 2D-Seite fest, was der Generator und das Anlegen eines Panels aus dem Formular lesen', () => {
+    expect(recordOp('2D', { op: 'generate' }, value)).toEqual({ op: 'generate', inputs: device });
+    expect(recordOp('2D', { op: 'rows', list: 'panel', delta: 1 }, value)).toEqual({ op: 'rows', list: 'panel', delta: 1, count: 3, inputs: device });
+    expect(recordOp('2D', { op: 'rows', list: 'panel', delta: -1 }, value)).toEqual({ op: 'rows', list: 'panel', delta: -1, count: 1, inputs: device });
+  });
+
+  it('lässt Eingriffe anderer Seiten unverändert', () => {
+    const bus: ShadowOp = { op: 'rows', list: 'bus', delta: 1 };
+    expect(recordOp('leds', bus, value)).toBe(bus);
+    const advanced: ShadowOp = { op: 'advanced', on: true };
+    expect(recordOp('leds', advanced, value)).toBe(advanced);
   });
 });

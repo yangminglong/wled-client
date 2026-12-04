@@ -129,10 +129,11 @@ export function pageScript(w: any, listContainers: Record<string, string>): any 
     },
     /** Lädt die Seite noch, oder hat das Konfigurationsskript des Geräts seine Arbeit beendet? */
     state(): string {
+      // Die PIN-Seite der Firmware lädt kein Konfigurationsskript: Sie ist sofort vollständig beurteilt.
+      if (doc.title === 'PIN required') return 'locked';
       const mark = doc.documentElement.dataset.wledShadowLoaded;
       if (mark === 'error') return 'error';
       if (mark !== '1') return 'loading';
-      if (doc.title === 'PIN required') return 'locked';
       if (!form()) return 'error';
       // Die Pin-Belegung (/json/pins) kommt asynchron nach GetV()
       const d = w.d;
@@ -169,6 +170,18 @@ export function pageScript(w: any, listContainers: Record<string, string>): any 
     metaOf(page: ShadowPage): Record<string, any> {
       return meta(page);
     },
+    /**
+     * Formularwerte, die ein Struktureingriff braucht, bevor er läuft: Der 2D-Generator liest sie aus
+     * dem Formular, und nach einem Neuladen stünden dort die Standardwerte statt der vom Nutzer eingetragenen.
+     */
+    inputs(f: HTMLFormElement, inputs: Record<string, string> | undefined): void {
+      for (const [name, value] of Object.entries(inputs ?? {})) {
+        const el = (f.elements as any)[name];
+        if (!el) continue;
+        if (el.type === 'checkbox') el.checked = value === '1';
+        else el.value = value;
+      }
+    },
     /** Reihenfolge beim Setzen: erst Typen und Schalter, dann alles, was davon abhängt. */
     rank(name: string): number {
       if (/^(LT|BE)[0-9A-Z]$/.test(name) || name === 'SOMP') return 0;
@@ -191,7 +204,9 @@ export function pageScript(w: any, listContainers: Record<string, string>): any 
           if (o.delta > 0) w.addWiFi();
           else w.remWiFi();
         } else if (o.list === 'panel') {
-          const c = Math.max(1, (parseInt(String(f.MPC?.value ?? '1'), 10) || 1) + o.delta);
+          api.inputs(f, o.inputs);
+          // Steht die Zahl schon fest (der Aufrufer hat sie mitgegeben), hängt das Ergebnis nicht davon ab, was die Seite gerade zeigt
+          const c = o.count ?? (Math.max(1, (parseInt(String(f.MPC?.value ?? '1'), 10) || 1) + o.delta));
           if (f.MPC) f.MPC.value = String(c);
           w.addPanels();
           w.UI();
@@ -216,6 +231,7 @@ export function pageScript(w: any, listContainers: Record<string, string>): any 
         if (si) si.checked = !!o.on;
         if (typeof w.tglSi === 'function') w.tglSi(!!o.on);
       } else if (o.op === 'generate') {
+        api.inputs(f, o.inputs);
         w.gen();
       }
     },
