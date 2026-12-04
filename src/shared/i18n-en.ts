@@ -214,6 +214,16 @@ export const EN: Record<string, string> = {
   'Preset bearbeiten': 'Edit preset',
   'Playlist bearbeiten': 'Edit playlist',
   'Neue Playlist': 'New playlist',
+  'Favor List {id}': 'Favor List {id}',
+  'Favor-Liste bearbeiten': 'Edit favor list',
+  'Neue Favor-Liste': 'New favor list',
+  'Favor-Liste mit {n} Einträgen': 'favor list with {n} entries',
+  'Die Favor-Liste braucht mindestens einen Eintrag.': 'The favor list needs at least one entry.',
+  'Favor-Listen dürfen nur normale Presets enthalten.': 'Favor lists can only contain regular presets.',
+  'Lege zuerst normale Presets an — eine Favor-Liste enthält nur diese.':
+    'Create regular presets first — a favor list can only contain them.',
+  'Favor-Listen werden manuell weitergeschaltet: Ein WLED-Button mit dieser Liste wechselt bei jedem Druck zum nächsten Preset.':
+    'Favor lists are advanced manually: a WLED button assigned to this list moves to the next preset on each press.',
   'Aktuellen Zustand speichern': 'Save current state',
   'Zustand als Preset speichern': 'Save state as preset',
   'Presets werden geladen …': 'Loading presets …',

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { key, t } from '../../shared/i18n';
+import { isFavorList } from '../../shared/playlist';
 import type { DevicePage, DeviceSnapshot, WledState } from '../../shared/types';
 import { readLocal, send, useSettings, useStatic, wled, writeLocal } from '../lib/store';
 import { displayColor, pct } from '../lib/wled';
@@ -224,6 +225,7 @@ export function DeviceView({ device, onEdit }: { device: DeviceSnapshot; onEdit:
   const online = device.status === 'online';
   const preset = state && st && state.ps > 0 ? st.presets[String(state.ps)] : undefined;
   const playlist = state && st && state.pl > 0 ? st.presets[String(state.pl)] : undefined;
+  const favor = isFavorList(playlist?.playlist);
 
   return (
     <div className="device-view">
@@ -235,8 +237,10 @@ export function DeviceView({ device, onEdit }: { device: DeviceSnapshot; onEdit:
         <span className="host">{device.host}</span>
         {(preset || playlist) && (
           <span className="pill preset" title={t('Aktives Preset')}>
-            <Icon name={playlist ? 'list' : 'bookmark'} size={12} />
-            {playlist ? `${playlist.n ?? t('Playlist {id}', { id: state!.pl })} · ${preset?.n ?? ''}` : preset?.n}
+            <Icon name={favor ? 'star' : playlist ? 'list' : 'bookmark'} size={12} />
+            {playlist
+              ? `${playlist.n ?? (favor ? t('Favor List {id}', { id: state!.pl }) : t('Playlist {id}', { id: state!.pl }))}${preset?.n ? ` · ${preset.n}` : ''}`
+              : preset?.n}
           </span>
         )}
       </header>

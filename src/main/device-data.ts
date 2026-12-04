@@ -32,6 +32,7 @@ function cleanPlaylist(raw: unknown): WledPlaylist | undefined {
   if (finite(raw.repeat)) pl.repeat = raw.repeat;
   if (finite(raw.end)) pl.end = raw.end;
   if (typeof raw.r === 'boolean' || finite(raw.r)) pl.r = raw.r;
+  if (raw.favor === true) pl.favor = true;
   return pl;
 }
 
