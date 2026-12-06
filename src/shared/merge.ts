@@ -47,7 +47,7 @@ export function defaultSegment(id: number, start: number, stop: number): WledSeg
   return {
     id, start, stop, len: stop - start, grp: 1, spc: 0, of: 0, on: true, frz: false, bri: 255, cct: 127,
     col: [[255, 160, 0], [0, 0, 0], [0, 0, 0]], fx: 0, sx: 128, ix: 128, pal: 0, c1: 128, c2: 128, c3: 16,
-    sel: false, rev: false, mi: false, o1: false, o2: false, o3: false,
+    sel: false, rev: false, mi: false, o1: false, o2: false, o3: false, rP: false,
   };
 }
 

@@ -143,6 +143,13 @@ export function EffectsTab({ device, state, st }: { device: DeviceSnapshot; stat
           <div className="panel-head">
             <h3>{fxLabel(meta.usesPalette ? t(meta.paletteLabel) : t('Palette'))}</h3>
             {!meta.usesPalette && <span className="muted small">{t('vom aktuellen Effekt nicht genutzt')}</span>}
+            {/* rP 只有支持该选项的固件才上报；原版固件不显示开关。 */}
+            {typeof seg.rP === 'boolean' && (
+              <span className="head-toggle">
+                <span className="muted small">{t('Palette umkehren')}</span>
+                <Toggle checked={seg.rP} disabled={!meta.usesPalette} label={t('Palette umkehren')} onChange={(v) => sendSeg({ rP: v })} />
+              </span>
+            )}
           </div>
           <SearchInput value={pq} onChange={setPq} placeholder={t('Palette suchen')} />
           <div className="list palettes">

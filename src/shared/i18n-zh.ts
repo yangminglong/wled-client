@@ -173,6 +173,7 @@ export const ZH: Record<string, string> = {
   'Palette': '调色板',
   'Palette suchen': '搜索调色板',
   'vom aktuellen Effekt nicht genutzt': '当前效果未使用',
+  'Palette umkehren': '调色板反向',
   '~ Eigene {n} ~': '~ 自定义 {n} ~',
 
   // Segmente

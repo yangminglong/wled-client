@@ -173,6 +173,7 @@ export const EN: Record<string, string> = {
   'Palette': 'Palette',
   'Palette suchen': 'Search palettes',
   'vom aktuellen Effekt nicht genutzt': 'not used by the current effect',
+  'Palette umkehren': 'Reverse palette',
   '~ Eigene {n} ~': '~ Custom {n} ~',
 
   // Segmente
