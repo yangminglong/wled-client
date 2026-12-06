@@ -34,6 +34,8 @@ export interface WledSegment {
   o1: boolean;
   o2: boolean;
   o3: boolean;
+  /** Umgekehrte Reihenfolge der Palette; fehlt bei Firmware ohne diese Option. */
+  rP?: boolean;
   lc?: number;
   [key: string]: unknown;
 }

@@ -221,7 +221,8 @@ export function paletteGradient(entry: PalxEntry | undefined, seg?: WledSegment)
     return `${rgbCss(c)} ${pos.toFixed(1)}%`;
   });
   if (stops.length === 1) stops.push(stops[0].replace(/[\d.]+%$/, '100%'));
-  return `linear-gradient(90deg, ${stops.join(', ')})`;
+  // „rP“: umgekehrte Paletten-Reihenfolge — der Verlauf läuft dann von rechts nach links.
+  return `linear-gradient(${seg?.rP ? 270 : 90}deg, ${stops.join(', ')})`;
 }
 
 // ------------------------------------------------------------------ Sonstiges

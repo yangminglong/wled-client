@@ -87,7 +87,16 @@ describe('applySegmentPatch', () => {
   });
 
   it('schaltet Ein/Aus-Felder mit "t" um', () => {
-    expect(applySegmentPatch(seg({ on: true, rev: false }), { on: 't', rev: 't' })).toMatchObject({ on: false, rev: true });
+    expect(applySegmentPatch(seg({ on: true, rev: false, rP: false }), { on: 't', rev: 't', rP: 't' })).toMatchObject({
+      on: false,
+      rev: true,
+      rP: true,
+    });
+  });
+
+  it('meldet umgekehrte Palette als aus, solange die Firmware nichts anderes sagt', () => {
+    expect(defaultSegment(0, 0, 30).rP).toBe(false);
+    expect(applySegmentPatch(seg(), { rP: true }).rP).toBe(true);
   });
 
   it('ignoriert id und fxdef', () => {
