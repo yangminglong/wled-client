@@ -3,6 +3,7 @@ import { t } from '../../../shared/i18n';
 import { isFavorList, playlistPayload, toPlaylistForm, type PlaylistForm } from '../../../shared/playlist';
 import type { DeviceSnapshot, DeviceStatic, Presets, WledPreset, WledState } from '../../../shared/types';
 import { send, wled } from '../../lib/store';
+import { currentEffectName, presetDefaultName } from '../../lib/preset-name';
 import { Check, Modal, SearchInput, toast } from '../controls';
 import { Icon } from '../Icon';
 
@@ -24,12 +25,14 @@ function PresetEditor({
   presets,
   mode,
   id,
+  effectName,
   onClose,
 }: {
   device: DeviceSnapshot;
   presets: Presets;
   mode: 'new' | 'edit' | 'playlist' | 'favor';
   id?: number;
+  effectName?: string;
   onClose: () => void;
 }) {
   const existing = id !== undefined ? presets[String(id)] : undefined;
@@ -62,7 +65,11 @@ function PresetEditor({
     setPl((f) => ({ ...f, entries: f.entries.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
 
   const defaultName = (id: string | number) =>
-    isFavor ? t('Favor List {id}', { id }) : isPlaylist ? t('Playlist {id}', { id }) : t('Preset {id}', { id });
+    isFavor
+      ? t('Favor List {id}', { id })
+      : isPlaylist
+        ? t('Playlist {id}', { id })
+        : presetDefaultName(id, mode === 'new' ? effectName : undefined);
 
   const save = async () => {
     const n = Number(pid);
@@ -290,6 +297,7 @@ export function PresetsTab({ device, state, st }: { device: DeviceSnapshot; stat
   const [q, setQ] = useState('');
   const [editor, setEditor] = useState<{ mode: 'new' | 'edit' | 'playlist' | 'favor'; id?: number } | null>(null);
   const presets = st?.presets ?? {};
+  const effectName = currentEffectName(state, st);
   const entries = Object.entries(presets)
     .map(([id, p]) => ({ id: Number(id), p }))
     .filter((e) => Number.isInteger(e.id) && e.id > 0)
@@ -368,7 +376,7 @@ export function PresetsTab({ device, state, st }: { device: DeviceSnapshot; stat
         </div>
       )}
 
-      {editor && <PresetEditor device={device} presets={presets} mode={editor.mode} id={editor.id} onClose={() => setEditor(null)} />}
+      {editor && <PresetEditor device={device} presets={presets} mode={editor.mode} id={editor.id} effectName={effectName} onClose={() => setEditor(null)} />}
     </div>
   );
 }
