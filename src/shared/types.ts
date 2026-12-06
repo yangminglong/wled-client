@@ -114,6 +114,8 @@ export interface WledPlaylist {
   repeat?: number;
   end?: number;
   r?: boolean | number;
+  /** Favor-Listen werden manuell weitergeschaltet statt automatisch abgespielt. */
+  favor?: boolean;
 }
 
 export interface WledPreset {

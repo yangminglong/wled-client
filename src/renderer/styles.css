@@ -1699,10 +1699,12 @@ select:disabled {
 .presets-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .presets-head .search {
+  flex: 1 1 220px;
   width: 260px;
 }
 
@@ -1826,6 +1828,11 @@ select:disabled {
   grid-template-columns: minmax(0, 1fr) 90px 100px 32px;
   gap: 8px;
   align-items: center;
+}
+
+.favor-list-editor .pl-head,
+.favor-list-editor .pl-row {
+  grid-template-columns: minmax(0, 1fr) 32px;
 }
 
 .pl-head {

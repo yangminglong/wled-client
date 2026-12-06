@@ -102,6 +102,12 @@ describe('cleanPresets', () => {
     expect(cleanPresets({ '1': { playlist: { ps: [1], dur: 'x' } } })['1'].playlist).toEqual({ ps: [1], dur: 100, transition: 7 });
   });
 
+  it('erhält das Favor-Listen-Marker der Firmware', () => {
+    const raw = { '1': { n: 'Favoriten', playlist: { ps: [2, 3], dur: [0, 0], transition: [7, 7], repeat: 0, r: false, favor: true } } };
+    expect(cleanPresets(raw)['1'].playlist).toEqual(raw['1'].playlist);
+    expect(cleanPresets({ '1': { playlist: { ps: [2], favor: false } } })['1'].playlist).not.toHaveProperty('favor');
+  });
+
   it('entfernt unbrauchbare Playlists und behält das Preset', () => {
     expect(cleanPresets({ '1': { n: 'Kaputt', playlist: { ps: [] } }, '2': { n: 'Auch', playlist: 5 } })).toEqual({
       '1': { n: 'Kaputt' },

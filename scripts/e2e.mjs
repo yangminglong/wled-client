@@ -458,6 +458,23 @@ try {
     expect(saved && saved.playlist.ps.length === 2 && saved.playlist.dur[0] === 300, `Playlist-Body: ${JSON.stringify(saved)}`);
   });
 
+  await step('Favor List anlegen und anwenden', async () => {
+    await win.click('.presets-head .btn:has-text("Favor")');
+    await win.fill('.modal input >> nth=0', 'E2E Favor List');
+    expect(!(await win.$('.favor-list-editor .pl-row input')), 'Favor-Liste zeigt keine automatischen Zeitangaben');
+    await win.click('.favor-list-editor > .btn');
+    await win.click('.modal-foot .btn.primary');
+    await win.waitForSelector('.preset-card:has-text("E2E Favor List")', { timeout: 5000 });
+    const saved = (await logOf(PORTS.desk)).find((c) => c.playlist?.favor);
+    expect(
+      saved && saved.playlist.ps.length === 2 && saved.playlist.dur.every((v) => v === 0) && saved.playlist.repeat === 0 && saved.playlist.r === false && !('end' in saved.playlist),
+      `Favor-List-Body: ${JSON.stringify(saved)}`,
+    );
+    await win.click('.preset-card:has-text("E2E Favor List") .preset-main');
+    await waitFor(async () => (await state(PORTS.desk)).pl === saved.psave, 'Favor-Liste aktiv');
+    await win.screenshot({ path: path.join(SHOTS, '06b-favor-list.png') });
+  });
+
   await step('Gerät wechseln per Klick und Strg+1', async () => {
     await win.click('.device-row:has-text("Mock Bedroom")');
     await win.waitForFunction(() => document.querySelector('.device-title')?.textContent === 'Mock Bedroom');

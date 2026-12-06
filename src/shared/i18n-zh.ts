@@ -214,6 +214,16 @@ export const ZH: Record<string, string> = {
   'Preset bearbeiten': '编辑预设',
   'Playlist bearbeiten': '编辑播放列表',
   'Neue Playlist': '新建播放列表',
+  'Favor List {id}': '收藏列表 {id}',
+  'Favor-Liste bearbeiten': '编辑收藏列表',
+  'Neue Favor-Liste': '新建收藏列表',
+  'Favor-Liste mit {n} Einträgen': '包含 {n} 个条目的收藏列表',
+  'Die Favor-Liste braucht mindestens einen Eintrag.': '收藏列表至少需要一个条目。',
+  'Favor-Listen dürfen nur normale Presets enthalten.': '收藏列表只能包含普通预设。',
+  'Lege zuerst normale Presets an — eine Favor-Liste enthält nur diese.':
+    '请先创建普通预设，收藏列表只能包含普通预设。',
+  'Favor-Listen werden manuell weitergeschaltet: Ein WLED-Button mit dieser Liste wechselt bei jedem Druck zum nächsten Preset.':
+    '收藏列表需手动切换：将此列表分配给 WLED 按钮后，每按一次就会切换到下一个预设。',
   'Aktuellen Zustand speichern': '保存当前状态',
   'Zustand als Preset speichern': '将当前状态保存为预设',
   'Presets werden geladen …': '正在加载预设…',

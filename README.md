@@ -30,7 +30,7 @@ automations.**
 - **[Links for automations](#links-for-automations)** — control lights from a Stream Deck, hotkeys or the Task
   Scheduler
 - **Everything the web UI does** — colors (wheel, RGBW, CCT), all effects with their own sliders and options,
-  palettes with previews, segments, presets and playlists, nightlight, UDP sync, live LED preview
+  palettes with previews, segments, presets, playlists and favor lists, nightlight, UDP sync, live LED preview
 - **Device settings and web UI** in their own window
 - **Discovery** via mDNS and the WLED node list; devices on other subnets by IP or address-range scan
 - **Light and dark theme**, **English, German and Chinese** (effect and palette names included), **automatic updates**
@@ -131,7 +131,7 @@ mock/fixtures/   recorded WLED 16.0.1 API responses for the simulator
 
 Windows-App für alle WLED-Lampen im Netz: Seitenleiste mit Ein/Aus und Helligkeit je Gerät, Tray-Schnellzugriff,
 Gruppen mit Gruppenansicht, Look übertragen, Raumplan mit Live-Farben, Links für Stream Deck und Automationen —
-dazu alles aus der WLED-Weboberfläche (Farben, Effekte, Paletten, Segmente, Presets, Playlists, Live-Vorschau).
+dazu alles aus der WLED-Weboberfläche (Farben, Effekte, Paletten, Segmente, Presets, Playlists, Favor-Listen, Live-Vorschau).
 Installer unter [Releases](https://github.com/bangboomben/wled-client/releases/latest), ohne Administratorrechte.
 Oberfläche auf Deutsch, Englisch und Chinesisch — inklusive Effektnamen und Paletten.
 

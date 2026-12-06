@@ -1,35 +1,10 @@
 import { useState } from 'react';
 import { t } from '../../../shared/i18n';
-import type { DeviceSnapshot, DeviceStatic, Presets, WledPlaylist, WledPreset, WledState } from '../../../shared/types';
+import { isFavorList, playlistPayload, toPlaylistForm, type PlaylistForm } from '../../../shared/playlist';
+import type { DeviceSnapshot, DeviceStatic, Presets, WledPreset, WledState } from '../../../shared/types';
 import { send, wled } from '../../lib/store';
 import { Check, Modal, SearchInput, toast } from '../controls';
 import { Icon } from '../Icon';
-
-interface PlEntry {
-  ps: number;
-  dur: string;
-  tr: string;
-}
-
-interface PlForm {
-  entries: PlEntry[];
-  repeat: string;
-  end: number;
-  shuffle: boolean;
-}
-
-const at = (v: number[] | number | undefined, i: number, fallback: number): number =>
-  Array.isArray(v) ? (v[i] ?? v[v.length - 1] ?? fallback) : (v ?? fallback);
-
-function toPlForm(pl: WledPlaylist | undefined, firstPreset: number): PlForm {
-  if (!pl) return { entries: [{ ps: firstPreset, dur: '30', tr: '0.7' }], repeat: '0', end: 0, shuffle: false };
-  return {
-    entries: pl.ps.map((ps, i) => ({ ps, dur: String(at(pl.dur, i, 100) / 10), tr: String(at(pl.transition, i, 7) / 10) })),
-    repeat: String(pl.repeat ?? 0),
-    end: pl.end ?? 0,
-    shuffle: !!pl.r,
-  };
-}
 
 /** Der API-Text eines Presets, wie ihn die WLED-Weboberfläche zeigt (ohne Name und Quick-Load). */
 function apiText(p: WledPreset | undefined): string {
@@ -53,12 +28,13 @@ function PresetEditor({
 }: {
   device: DeviceSnapshot;
   presets: Presets;
-  mode: 'new' | 'edit' | 'playlist';
+  mode: 'new' | 'edit' | 'playlist' | 'favor';
   id?: number;
   onClose: () => void;
 }) {
   const existing = id !== undefined ? presets[String(id)] : undefined;
-  const isPlaylist = mode === 'playlist' || !!existing?.playlist;
+  const isPlaylist = mode === 'playlist' || mode === 'favor' || !!existing?.playlist;
+  const isFavor = mode === 'favor' || isFavorList(existing?.playlist);
   const nextFree = () => {
     for (let i = 1; i <= 250; i++) if (!presets[String(i)]) return i;
     return 250;
@@ -78,34 +54,30 @@ function PresetEditor({
   const wasBoot = id !== undefined && device.info?.leds.bootps === id;
   const [boot, setBoot] = useState(wasBoot);
   const [api, setApi] = useState(() => apiText(existing));
-  const [pl, setPl] = useState<PlForm>(() => toPlForm(existing?.playlist, statePresets[0]?.id ?? 1));
+  const [pl, setPl] = useState<PlaylistForm>(() => toPlaylistForm(existing?.playlist, statePresets[0]?.id ?? 1));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const setEntry = (i: number, patch: Partial<PlEntry>) =>
+  const setEntry = (i: number, patch: Partial<PlaylistForm['entries'][number]>) =>
     setPl((f) => ({ ...f, entries: f.entries.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
+
+  const defaultName = (id: string | number) =>
+    isFavor ? t('Favor List {id}', { id }) : isPlaylist ? t('Playlist {id}', { id }) : t('Preset {id}', { id });
 
   const save = async () => {
     const n = Number(pid);
     if (!Number.isInteger(n) || n < 1 || n > 250) return setError(t('Die ID muss zwischen 1 und 250 liegen.'));
     if (mode !== 'edit' && presets[String(n)] && !window.confirm(t('ID {id} ist schon belegt („{name}“). Überschreiben?', { id: n, name: presetName(presets[String(n)], n) }))) return;
-    const body: Record<string, unknown> = { psave: n, n: name.trim() || (isPlaylist ? t('Playlist {id}', { id: n }) : t('Preset {id}', { id: n })) };
+    const body: Record<string, unknown> = { psave: n, n: name.trim() || defaultName(n) };
     const quick = Array.from(ql.trim()).slice(0, 2).join('');
     if (quick) body.ql = quick;
     if (boot) body.bootps = n;
     else if (wasBoot) body.bootps = 0;
 
     if (isPlaylist) {
-      if (!pl.entries.length) return setError(t('Die Playlist braucht mindestens einen Eintrag.'));
-      const secs = (v: string) => Math.max(0, Math.round((Number(v.replace(',', '.')) || 0) * 10));
-      body.playlist = {
-        ps: pl.entries.map((e) => e.ps),
-        dur: pl.entries.map((e) => secs(e.dur)),
-        transition: pl.entries.map((e) => secs(e.tr)),
-        repeat: Math.max(0, Math.round(Number(pl.repeat) || 0)),
-        end: pl.end,
-        r: pl.shuffle,
-      };
+      if (!pl.entries.length) return setError(isFavor ? t('Die Favor-Liste braucht mindestens einen Eintrag.') : t('Die Playlist braucht mindestens einen Eintrag.'));
+      if (isFavor && pl.entries.some((e) => !statePresets.some((p) => p.id === e.ps))) return setError(t('Favor-Listen dürfen nur normale Presets enthalten.'));
+      body.playlist = playlistPayload(pl, isFavor);
       body.on = true;
       body.o = true;
     } else if (useCurrent) {
@@ -146,12 +118,16 @@ function PresetEditor({
 
   const title =
     mode === 'edit'
-      ? isPlaylist
-        ? t('Playlist bearbeiten')
-        : t('Preset bearbeiten')
-      : isPlaylist
-        ? t('Neue Playlist')
-        : t('Zustand als Preset speichern');
+      ? isFavor
+        ? t('Favor-Liste bearbeiten')
+        : isPlaylist
+          ? t('Playlist bearbeiten')
+          : t('Preset bearbeiten')
+      : mode === 'favor'
+        ? t('Neue Favor-Liste')
+        : mode === 'playlist'
+          ? t('Neue Playlist')
+          : t('Zustand als Preset speichern');
 
   return (
     <Modal
@@ -180,7 +156,7 @@ function PresetEditor({
       <div className="grid-fields two">
         <label className="field wide">
           <span>{t('Name')}</span>
-          <input value={name} autoFocus placeholder={isPlaylist ? t('Playlist {id}', { id: pid }) : t('Preset {id}', { id: pid })} onChange={(e) => setName(e.target.value)} />
+          <input value={name} autoFocus placeholder={defaultName(pid)} onChange={(e) => setName(e.target.value)} />
         </label>
         <label className="field">
           <span>{t('ID (1–250)')}</span>
@@ -193,11 +169,15 @@ function PresetEditor({
       </div>
 
       {isPlaylist ? (
-        <div className="playlist-editor">
+        <div className={`playlist-editor${isFavor ? ' favor-list-editor' : ''}`}>
           <div className="pl-head">
             <span>{t('Preset')}</span>
-            <span>{t('Dauer (s)')}</span>
-            <span>{t('Übergang (s)')}</span>
+            {!isFavor && (
+              <>
+                <span>{t('Dauer (s)')}</span>
+                <span>{t('Übergang (s)')}</span>
+              </>
+            )}
             <span />
           </div>
           {pl.entries.map((e, i) => (
@@ -209,8 +189,12 @@ function PresetEditor({
                   </option>
                 ))}
               </select>
-              <input inputMode="decimal" value={e.dur} onChange={(ev) => setEntry(i, { dur: ev.target.value })} />
-              <input inputMode="decimal" value={e.tr} onChange={(ev) => setEntry(i, { tr: ev.target.value })} />
+              {!isFavor && (
+                <>
+                  <input inputMode="decimal" value={e.dur} onChange={(ev) => setEntry(i, { dur: ev.target.value })} />
+                  <input inputMode="decimal" value={e.tr} onChange={(ev) => setEntry(i, { tr: ev.target.value })} />
+                </>
+              )}
               <button
                 className="icon-btn"
                 aria-label={t('Eintrag entfernen')}
@@ -229,28 +213,40 @@ function PresetEditor({
             <Icon name="plus" size={14} />
             {t('Eintrag')}
           </button>
-          {!statePresets.length && <p className="error">{t('Lege zuerst normale Presets an — eine Playlist spielt sie nacheinander ab.')}</p>}
-          <div className="grid-fields two">
-            <label className="field">
-              <span>{t('Wiederholungen (0 = endlos)')}</span>
-              <input type="number" min={0} value={pl.repeat} onChange={(e) => setPl((f) => ({ ...f, repeat: e.target.value }))} />
-            </label>
-            <label className="field">
-              <span>{t('Danach')}</span>
-              <select value={pl.end} onChange={(e) => setPl((f) => ({ ...f, end: Number(e.target.value) }))}>
-                <option value={0}>{t('Nichts (letztes bleibt)')}</option>
-                <option value={255}>{t('Vorherigen Zustand wiederherstellen')}</option>
-                {statePresets.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.id} · {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <Check checked={pl.shuffle} onChange={(v) => setPl((f) => ({ ...f, shuffle: v }))}>
-            {t('Zufällige Reihenfolge')}
-          </Check>
+          {!statePresets.length && (
+            <p className="error">
+              {isFavor
+                ? t('Lege zuerst normale Presets an — eine Favor-Liste enthält nur diese.')
+                : t('Lege zuerst normale Presets an — eine Playlist spielt sie nacheinander ab.')}
+            </p>
+          )}
+          {isFavor ? (
+            <p className="muted small">{t('Favor-Listen werden manuell weitergeschaltet: Ein WLED-Button mit dieser Liste wechselt bei jedem Druck zum nächsten Preset.')}</p>
+          ) : (
+            <>
+              <div className="grid-fields two">
+                <label className="field">
+                  <span>{t('Wiederholungen (0 = endlos)')}</span>
+                  <input type="number" min={0} value={pl.repeat} onChange={(e) => setPl((f) => ({ ...f, repeat: e.target.value }))} />
+                </label>
+                <label className="field">
+                  <span>{t('Danach')}</span>
+                  <select value={pl.end} onChange={(e) => setPl((f) => ({ ...f, end: Number(e.target.value) }))}>
+                    <option value={0}>{t('Nichts (letztes bleibt)')}</option>
+                    <option value={255}>{t('Vorherigen Zustand wiederherstellen')}</option>
+                    {statePresets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.id} · {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <Check checked={pl.shuffle} onChange={(v) => setPl((f) => ({ ...f, shuffle: v }))}>
+                {t('Zufällige Reihenfolge')}
+              </Check>
+            </>
+          )}
         </div>
       ) : (
         <div className="preset-mode">
@@ -292,7 +288,7 @@ function PresetEditor({
 
 export function PresetsTab({ device, state, st }: { device: DeviceSnapshot; state: WledState; st: DeviceStatic | null }) {
   const [q, setQ] = useState('');
-  const [editor, setEditor] = useState<{ mode: 'new' | 'edit' | 'playlist'; id?: number } | null>(null);
+  const [editor, setEditor] = useState<{ mode: 'new' | 'edit' | 'playlist' | 'favor'; id?: number } | null>(null);
   const presets = st?.presets ?? {};
   const entries = Object.entries(presets)
     .map(([id, p]) => ({ id: Number(id), p }))
@@ -312,6 +308,10 @@ export function PresetsTab({ device, state, st }: { device: DeviceSnapshot; stat
           <Icon name="list" size={15} />
           {t('Neue Playlist')}
         </button>
+        <button className="btn" onClick={() => setEditor({ mode: 'favor' })}>
+          <Icon name="star" size={15} />
+          {t('Neue Favor-Liste')}
+        </button>
         <button className="btn primary" onClick={() => setEditor({ mode: 'new' })}>
           <Icon name="save" size={15} />
           {t('Aktuellen Zustand speichern')}
@@ -321,7 +321,7 @@ export function PresetsTab({ device, state, st }: { device: DeviceSnapshot; stat
       {quick.length > 0 && (
         <div className="ql-bar" aria-label={t('Quick-Load')}>
           {quick.map((e) => (
-            <button key={e.id} className={`ql-btn${state.ps === e.id ? ' active' : ''}`} title={presetName(e.p, e.id)} onClick={() => apply(e.id)}>
+            <button key={e.id} className={`ql-btn${state.ps === e.id || state.pl === e.id ? ' active' : ''}`} title={presetName(e.p, e.id)} onClick={() => apply(e.id)}>
               {e.p.ql}
             </button>
           ))}
@@ -340,16 +340,21 @@ export function PresetsTab({ device, state, st }: { device: DeviceSnapshot; stat
           {shown.map((e) => {
             const active = state.ps === e.id;
             const playing = state.pl === e.id;
+            const favor = isFavorList(e.p.playlist);
             return (
               <div key={e.id} className={`preset-card${active ? ' active' : ''}${playing ? ' playing' : ''}`}>
                 <button className="preset-main" onClick={() => apply(e.id)} title={t('Anwenden')}>
-                  <span className="preset-ql">{e.p.ql || <Icon name={e.p.playlist ? 'list' : 'bookmark'} size={16} />}</span>
+                  <span className="preset-ql">{e.p.ql || <Icon name={favor ? 'star' : e.p.playlist ? 'list' : 'bookmark'} size={16} />}</span>
                   <span className="preset-text">
                     <span className="preset-name">{presetName(e.p, e.id)}</span>
                     <span className="muted small">
                       #{e.id}
-                      {e.p.playlist ? ` · ${t('Playlist mit {n} Einträgen', { n: e.p.playlist.ps.length })}` : ''}
-                      {playing ? ` · ${t('läuft')}` : active ? ` · ${t('aktiv')}` : ''}
+                      {favor
+                        ? ` · ${t('Favor-Liste mit {n} Einträgen', { n: e.p.playlist!.ps.length })}`
+                        : e.p.playlist
+                          ? ` · ${t('Playlist mit {n} Einträgen', { n: e.p.playlist.ps.length })}`
+                          : ''}
+                      {playing ? ` · ${favor ? t('aktiv') : t('läuft')}` : active ? ` · ${t('aktiv')}` : ''}
                     </span>
                   </span>
                 </button>
